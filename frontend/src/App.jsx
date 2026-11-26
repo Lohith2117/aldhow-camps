@@ -61,6 +61,8 @@ export default function App() {
   const [extraInvoiceLines, setExtraInvoiceLines] = useState([]);
   const [savedRates, setSavedRates] = useState({ nonManual: 120, manual: 45 });
   const ratesDirty = useRef(false);
+  const [formSettings, setFormSettings] = useState({ issueNo: 'Issue 2.0', issueDate: '13-Apr-2025', formNo: 'MSP 150/ Form 04' });
+  const [footerDraft, setFooterDraft] = useState(null);
   const [extraInvoiceModal, setExtraInvoiceModal] = useState(null);
   const [historyOccupant, setHistoryOccupant] = useState(null);
   const [extraInvoiceCategory, setExtraInvoiceCategory] = useState('Transport');
@@ -191,6 +193,7 @@ export default function App() {
         setActivityLogs(data.activityLogs || []);
         setOtherCosts(data.otherCosts || []);
         setExtraInvoiceLines(data.extraInvoiceLines || []);
+        if (data.formSettings) setFormSettings(data.formSettings);
         if (data.rates) {
           setSavedRates(data.rates);
           if (!ratesDirty.current) setRates(data.rates);
@@ -792,6 +795,15 @@ export default function App() {
       setIsSyncing(true);
       await apiFetch('billing/rates', 'PUT', { nonManual: Number(rates.nonManual), manual: Number(rates.manual) });
       ratesDirty.current = false;
+      await syncCloudDatabase();
+    } catch (err) { alert(err.message); } finally { setIsSyncing(false); }
+  };
+
+  const handleSaveFooter = async () => {
+    try {
+      setIsSyncing(true);
+      await apiFetch('form-settings', 'PUT', footerDraft);
+      setFooterDraft(null);
       await syncCloudDatabase();
     } catch (err) { alert(err.message); } finally { setIsSyncing(false); }
   };
@@ -2544,7 +2556,8 @@ export default function App() {
                     } else if (reportPreviewModal.type === 'issuance') {
                       exportMaterialIssuanceForm(reportPreviewModal.occupant, reportPreviewModal.arrivalType, {
                         docRef: reportPreviewModal.docRef,
-                        materials: reportPreviewModal.materials
+                        materials: reportPreviewModal.materials,
+                        footer: formSettings
                       });
                     } else if (reportPreviewModal.type === 'relocation') {
                       exportOccupantsRelocationForm(reportPreviewModal.record);
@@ -2566,112 +2579,177 @@ export default function App() {
             </div>
 
             <div id="modal-preview-print-area" className="border border-slate-300 p-6 bg-white text-black font-sans overflow-x-auto">
-              {reportPreviewModal.type === 'issuance' && reportPreviewModal.occupant && (
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between border-b-2 border-black pb-3">
-                    <img src={dhowLogoImg} alt="Dhow" className="h-10 w-auto" />
-                    <h2 className="text-base font-bold uppercase text-center">
-                      EMPLOYEE NEW ARRIVAL - MATERIAL ISSUANCE FORM
-                    </h2>
-                    <div className="text-right font-mono text-xs">
-                      <div><strong>Doc. Ref.:</strong> {reportPreviewModal.docRef || '150-04'}</div>
-                      <div><strong>Date:</strong> {todayStr}</div>
+              {reportPreviewModal.type === 'issuance' && reportPreviewModal.occupant && (() => {
+                const o = reportPreviewModal.occupant;
+                const isOverseas = reportPreviewModal.arrivalType === 'Overseas';
+                const refText = `${reportPreviewModal.docRef || '150-04'} (${todayStr})`;
+                const cell = 'border border-black px-2 py-1.5';
+                const head = `${cell} text-center font-bold`;
+                return (
+                  <div className="text-xs">
+                    <div className="border-2 border-black">
+                      <div className="flex border-b-2 border-black">
+                        <div className="w-32 border-r-2 border-black flex items-center justify-center p-2">
+                          <img src={dhowLogoImg} alt="Dhow" className="h-12 w-auto" />
+                        </div>
+                        <div className="flex-1 flex items-center justify-center p-2">
+                          <h2 className="text-base font-bold uppercase text-center">EMPLOYEE NEW ARRIVAL - MATERIAL ISSUANCE FORM</h2>
+                        </div>
+                        <div className="w-52 border-l-2 border-black p-2 font-mono flex flex-col justify-between">
+                          <div><strong>Doc. Ref.:</strong> {reportPreviewModal.docRef || '150-04'}</div>
+                          <div><strong>Date:</strong> {todayStr}</div>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-3 px-3 py-3 font-bold">
+                        <span>Employee Details:</span>
+                        <span className="flex items-center gap-2">
+                          Arrival Type :
+                          <span className="ml-2">Overseas</span>
+                          <span className="inline-flex w-7 h-6 border-2 border-black items-center justify-center">{isOverseas ? '✓' : ''}</span>
+                          <span className="ml-2">Local Residency Transfer</span>
+                          <span className="inline-flex w-7 h-6 border-2 border-black items-center justify-center">{!isOverseas ? '✓' : ''}</span>
+                        </span>
+                        <span className="flex items-center gap-2">
+                          Arrival Date :
+                          <span className="inline-block min-w-[110px] border-2 border-black px-2 py-1 text-center font-mono">{o.entryDate || todayStr}</span>
+                        </span>
+                      </div>
+
+                      <div className="px-2 pb-2">
+                        <table className="w-full border-collapse border-2 border-black">
+                          <thead>
+                            <tr>
+                              <th className={head}>Project / Dept. No.</th>
+                              <th className={head}>Emp. Code</th>
+                              <th className={head}>Name</th>
+                              <th className={head}>Nationality</th>
+                              <th className={head}>Passport / Civil ID No.</th>
+                              <th className={`${head} w-1/4`}>Designation</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            <tr className="text-center font-semibold h-14">
+                              <td className={cell}>{o.costCenter}</td>
+                              <td className={`${cell} font-mono`}>{o.employeeId}</td>
+                              <td className={cell}>{o.employeeName}</td>
+                              <td className={cell}>{o.nationality}</td>
+                              <td className={cell}>{[o.passportNo, o.civilId].filter(Boolean).join(' / ')}</td>
+                              <td className={cell}>{o.title}{o.roomGrade ? ` (${o.roomGrade})` : ''}</td>
+                            </tr>
+                          </tbody>
+                        </table>
+                      </div>
+
+                      <div className="px-2 pb-2">
+                        <table className="w-full border-collapse border-2 border-black">
+                          <thead>
+                            <tr>
+                              <th rowSpan={2} className={`${head} w-16`}>Sl. No.</th>
+                              <th rowSpan={2} className={head}>List of Materials</th>
+                              <th colSpan={2} className={head}>Total Qty Issued</th>
+                              <th rowSpan={2} className={`${head} w-44`}>Accommodation Request Ref. No. & Date</th>
+                              <th rowSpan={2} className={`${head} w-36`}>Assigned Camp No.</th>
+                              <th rowSpan={2} className={`${head} w-28`}>Assigned Room No.</th>
+                            </tr>
+                            <tr>
+                              <th className={`${head} w-16`}>YES</th>
+                              <th className={`${head} w-16`}>No</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {[
+                              { label: 'Mattress', key: 'mattress' },
+                              { label: 'Pillow', key: 'pillow' },
+                              { label: 'Bedsheet', key: 'bedsheet' },
+                              { label: 'Blanket', key: 'blanket' }
+                            ].map((m, idx) => {
+                              const isIssued = reportPreviewModal.materials?.[m.key] !== false;
+                              return (
+                                <tr key={m.key}>
+                                  <td className={`${cell} text-center`}>{idx + 1}</td>
+                                  <td className={`${cell} font-semibold`}>{m.label}</td>
+                                  <td className={`${cell} text-center font-bold`}>{isIssued ? '1' : ''}</td>
+                                  <td className={`${cell} text-center font-bold`}>{isIssued ? '' : '✓'}</td>
+                                  {idx === 0 && <td rowSpan={5} className={`${cell} text-center align-middle font-mono`}>{refText}</td>}
+                                  {idx === 0 && <td rowSpan={5} className={`${cell} text-center align-middle font-bold`}>{o.campNo}</td>}
+                                  {idx === 0 && <td rowSpan={5} className={`${cell} text-center align-middle font-mono font-bold`}>{o.roomNo}</td>}
+                                </tr>
+                              );
+                            })}
+                            <tr>
+                              <td className={`${cell} h-7`}></td><td className={cell}></td><td className={cell}></td><td className={cell}></td>
+                            </tr>
+                          </tbody>
+                        </table>
+                      </div>
+
+                      <div className="px-3 pb-2">
+                        <div className="font-bold underline">Note:</div>
+                        <div className="pl-6 italic font-semibold">Employee has to return the received items in case of vacating the accommodation.</div>
+                      </div>
+
+                      <div className="px-2 pb-2">
+                        <table className="w-full border-collapse border-2 border-black">
+                          <thead>
+                            <tr>
+                              <th className={`${cell} w-28`}></th>
+                              <th className={head}>Requested by</th>
+                              <th className={head}>Issued by</th>
+                              <th className={head}>Approved by</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {['Name:', 'Designation:', 'Signature:', 'Date:'].map(l => (
+                              <tr key={l} className="h-9">
+                                <td className={`${cell} font-bold`}>{l}</td>
+                                <td className={cell}></td>
+                                <td className={cell}></td>
+                                <td className={cell}></td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
                     </div>
+
+                    <div className="flex justify-between items-center pt-2 text-[11px]">
+                      <span>{formSettings.issueNo}/ {formSettings.issueDate}</span>
+                      <span>Page 1 of 1</span>
+                      <span>{formSettings.formNo}</span>
+                    </div>
+
+                    {isSuperAdmin && (
+                      <div data-no-print="true" className="mt-3 border border-dashed border-slate-300 rounded-xl p-3 bg-slate-50">
+                        {!footerDraft ? (
+                          <button type="button" onClick={() => setFooterDraft({ ...formSettings })} className="text-cyan-700 font-bold hover:underline cursor-pointer">
+                            Edit form footer (revision no. / issue date / form no.)
+                          </button>
+                        ) : (
+                          <div className="space-y-2">
+                            <div className="grid grid-cols-3 gap-2">
+                              <label className="block"><span className="font-semibold">Issue / Revision No.</span>
+                                <input value={footerDraft.issueNo} onChange={e => setFooterDraft({ ...footerDraft, issueNo: e.target.value })} className="w-full border rounded-lg px-2 py-1 bg-white" placeholder="Issue 2.0" />
+                              </label>
+                              <label className="block"><span className="font-semibold">Issue Date</span>
+                                <input value={footerDraft.issueDate} onChange={e => setFooterDraft({ ...footerDraft, issueDate: e.target.value })} className="w-full border rounded-lg px-2 py-1 bg-white" placeholder="13-Apr-2025" />
+                              </label>
+                              <label className="block"><span className="font-semibold">Form No.</span>
+                                <input value={footerDraft.formNo} onChange={e => setFooterDraft({ ...footerDraft, formNo: e.target.value })} className="w-full border rounded-lg px-2 py-1 bg-white" placeholder="MSP 150/ Form 04" />
+                              </label>
+                            </div>
+                            <div className="flex gap-2">
+                              <button type="button" onClick={handleSaveFooter} className="px-3 py-1.5 bg-cyan-600 hover:bg-cyan-500 text-white rounded-lg font-bold cursor-pointer">Save footer</button>
+                              <button type="button" onClick={() => setFooterDraft(null)} className="px-3 py-1.5 border rounded-lg font-semibold cursor-pointer">Cancel</button>
+                            </div>
+                            <div className="text-[11px] text-slate-500">Saved for every printed Material Issuance Form from now on.</div>
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
-
-                  <div className="flex justify-between text-xs font-bold py-1">
-                    <span>Arrival Type: {reportPreviewModal.arrivalType}</span>
-                    <span>Arrival Date: {reportPreviewModal.occupant.entryDate || todayStr}</span>
-                  </div>
-
-                  <table className="w-full border-collapse text-xs">
-                    <thead>
-                      <tr className="bg-slate-100">
-                        <th className="border border-black p-1.5">Project / Dept. No.</th>
-                        <th className="border border-black p-1.5">Emp. Code</th>
-                        <th className="border border-black p-1.5">Name</th>
-                        <th className="border border-black p-1.5">Nationality</th>
-                        <th className="border border-black p-1.5">Passport / Civil ID</th>
-                        <th className="border border-black p-1.5">Designation & Grade</th>
-                        <th className="border border-black p-1.5">Assigned Camp</th>
-                        <th className="border border-black p-1.5">Assigned Room</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      <tr className="text-center font-semibold">
-                        <td className="border border-black p-1.5">{reportPreviewModal.occupant.costCenter}</td>
-                        <td className="border border-black p-1.5 font-mono">#{reportPreviewModal.occupant.employeeId}</td>
-                        <td className="border border-black p-1.5">{reportPreviewModal.occupant.employeeName}</td>
-                        <td className="border border-black p-1.5">{reportPreviewModal.occupant.nationality}</td>
-                        <td className="border border-black p-1.5">{reportPreviewModal.occupant.passportNo} / {reportPreviewModal.occupant.civilId}</td>
-                        <td className="border border-black p-1.5">{reportPreviewModal.occupant.title} ({reportPreviewModal.occupant.roomGrade})</td>
-                        <td className="border border-black p-1.5">{reportPreviewModal.occupant.campNo}</td>
-                        <td className="border border-black p-1.5 font-mono">{reportPreviewModal.occupant.roomNo}</td>
-                      </tr>
-                    </tbody>
-                  </table>
-
-                  <table className="w-full border-collapse text-xs">
-                    <thead>
-                      <tr className="bg-slate-100">
-                        <th className="border border-black p-1.5 w-14">Sl. No.</th>
-                        <th className="border border-black p-1.5">List of Materials</th>
-                        <th className="border border-black p-1.5 w-28">Issued (YES)</th>
-                        <th className="border border-black p-1.5 w-28">Issued (NO)</th>
-                        <th className="border border-black p-1.5">Accommodation Request Ref. & Date</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {[
-                        { label: 'Mattress', key: 'mattress' },
-                        { label: 'Pillow', key: 'pillow' },
-                        { label: 'Bedsheet', key: 'bedsheet' },
-                        { label: 'Blanket', key: 'blanket' }
-                      ].map((m, idx) => {
-                        const isIssued = reportPreviewModal.materials?.[m.key] !== false;
-                        return (
-                          <tr key={m.key}>
-                            <td className="border border-black p-1.5 text-center">{idx + 1}</td>
-                            <td className="border border-black p-1.5 font-semibold">{m.label}</td>
-                            <td className="border border-black p-1.5 text-center font-bold">{isIssued ? 'YES (1)' : '-'}</td>
-                            <td className="border border-black p-1.5 text-center">{isIssued ? '-' : 'NO'}</td>
-                            <td className="border border-black p-1.5 text-center">{idx === 0 ? `${reportPreviewModal.docRef || '150-04'} (${todayStr})` : ''}</td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-
-                  <div className="text-[11px] italic font-semibold">
-                    Note: Employee has to return the received items in case of vacating the accommodation.
-                  </div>
-
-                  <table className="w-full border-collapse text-xs mt-3">
-                    <thead>
-                      <tr className="bg-slate-100">
-                        <th className="border border-black p-1.5">Sign-Off</th>
-                        <th className="border border-black p-1.5">Requested by (Employee)</th>
-                        <th className="border border-black p-1.5">Issued by (Camp Boss)</th>
-                        <th className="border border-black p-1.5">Approved by (Dept Head)</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      <tr>
-                        <td className="border border-black p-1.5 font-bold">Name:</td>
-                        <td className="border border-black p-1.5">{reportPreviewModal.occupant.employeeName}</td>
-                        <td className="border border-black p-1.5">Camp Supervisor</td>
-                        <td className="border border-black p-1.5">Mohamed Bayoumi</td>
-                      </tr>
-                      <tr>
-                        <td className="border border-black p-1.5 font-bold">Signature & Date:</td>
-                        <td className="border border-black p-1.5">{todayStr}</td>
-                        <td className="border border-black p-1.5">{todayStr}</td>
-                        <td className="border border-black p-1.5">{todayStr}</td>
-                      </tr>
-                    </tbody>
-                  </table>
-                </div>
-              )}
+                );
+              })()}
 
               {reportPreviewModal.type === 'summary' && (
                 <div className="space-y-3">

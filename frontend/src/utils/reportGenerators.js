@@ -436,151 +436,113 @@ export async function exportMaterialIssuanceForm(occ, arrivalType = 'Local Resid
 
   const todayStr = new Date().toISOString().split('T')[0];
   const docRefNo = meta.docRef || occ.afrEntryRef || occ.afrLogNo || '150-04';
-  const matIssued = meta.materials || occ.materialsIssued || {
-    mattress: true,
-    pillow: true,
-    bedsheet: true,
-    blanket: true
-  };
+  const footer = meta.footer || { issueNo: 'Issue 2.0', issueDate: '13-Apr-2025', formNo: 'MSP 150/ Form 04' };
+  const matIssued = meta.materials || occ.materialsIssued || { mattress: true, pillow: true, bedsheet: true, blanket: true };
+  const isOverseas = arrivalType === 'Overseas';
 
   ws.columns = [
-    { width: 3 },  // A
-    { width: 16 }, // B
-    { width: 16 }, // C
-    { width: 24 }, // D
-    { width: 15 }, // E
-    { width: 22 }, // F
-    { width: 18 }, // G
-    { width: 16 }, // H
+    { width: 3 },  // A margin
+    { width: 14 }, // B
+    { width: 14 }, // C
+    { width: 16 }, // D
+    { width: 16 }, // E
+    { width: 18 }, // F
+    { width: 22 }, // G
+    { width: 18 }, // H
     { width: 16 }  // I
   ];
-
-  await addLogoToWorkbook(wb, ws, { col: 1.1, row: 0.2 }, { width: 95, height: 40 });
-
-  ws.mergeCells('C1:G1');
-  ws.getCell('C1').value = 'EMPLOYEE NEW ARRIVAL - MATERIAL ISSUANCE FORM';
-  ws.getCell('C1').font = { name: 'Calibri', size: 13, bold: true };
-  ws.getCell('C1').alignment = { horizontal: 'center', vertical: 'middle' };
-  ws.getCell('H1').value = `Doc. Ref.: ${docRefNo}`;
-  ws.getCell('H1').font = { name: 'Calibri', size: 10, bold: true };
-  ws.getCell('I1').value = `Date: ${todayStr}`;
-  ws.getCell('I1').font = { name: 'Calibri', size: 10, bold: true };
-  ws.getRow(1).height = 35;
-
-  ws.getCell('B3').value = 'Employee Details:';
-  ws.getCell('B3').font = { name: 'Calibri', size: 10, bold: true };
-  ws.getCell('D3').value = `Arrival Type:   [${arrivalType === 'Overseas' ? 'X' : ' '}] Overseas     [${arrivalType !== 'Overseas' ? 'X' : ' '}] Local Residency / Camp Shift`;
-  ws.getCell('D3').font = { name: 'Calibri', size: 10, bold: true };
-  ws.getCell('H3').value = `Arrival Date: ${occ.entryDate || todayStr}`;
-  ws.getCell('H3').font = { name: 'Calibri', size: 10, bold: true };
-
-  const empHeaders = [
-    { col: 'B', text: 'Project / Dept. No.' },
-    { col: 'C', text: 'Emp. Code' },
-    { col: 'D', text: 'Name' },
-    { col: 'E', text: 'Nationality' },
-    { col: 'F', text: 'Passport / Civil ID No.' },
-    { col: 'G', text: 'Designation' },
-    { col: 'H', text: 'Assigned Camp No.' },
-    { col: 'I', text: 'Assigned Room No.' }
-  ];
-  empHeaders.forEach(h => {
-    const cell = ws.getCell(`${h.col}5`);
-    cell.value = h.text;
-    cell.font = { name: 'Calibri', size: 10, bold: true };
-    cell.fill = headerFill;
-    cell.border = thinBorder;
-    cell.alignment = { horizontal: 'center', vertical: 'middle' };
-  });
-
-  const empVals = [
-    { col: 'B', val: occ.costCenter },
-    { col: 'C', val: occ.employeeId },
-    { col: 'D', val: occ.employeeName },
-    { col: 'E', val: occ.nationality },
-    { col: 'F', val: `${occ.passportNo || ''} / ${occ.civilId || ''}` },
-    { col: 'G', val: `${occ.title || ''} (${occ.roomGrade || 'Manual'})` },
-    { col: 'H', val: occ.campNo },
-    { col: 'I', val: occ.roomNo }
-  ];
-  empVals.forEach(v => {
-    const cell = ws.getCell(`${v.col}6`);
-    cell.value = v.val;
-    cell.font = { name: 'Calibri', size: 10 };
-    cell.border = thinBorder;
-    cell.alignment = { horizontal: 'center', vertical: 'middle' };
-  });
-
-  ws.mergeCells('C8:D8');
-  ws.mergeCells('G8:I8');
-  ws.getCell('B8').value = 'Sl. No.';
-  ws.getCell('C8').value = 'List of Materials';
-  ws.getCell('E8').value = 'Issued (YES)';
-  ws.getCell('F8').value = 'Issued (NO)';
-  ws.getCell('G8').value = 'Accommodation Request Ref. No. & Date';
-  ['B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'].forEach(c => {
-    const cell = ws.getCell(`${c}8`);
-    cell.font = { name: 'Calibri', size: 10, bold: true };
-    cell.fill = headerFill;
-    cell.border = thinBorder;
-    cell.alignment = { horizontal: 'center', vertical: 'middle' };
-  });
-
-  const materials = [
-    { name: 'Mattress', isIssued: matIssued.mattress !== false },
-    { name: 'Pillow', isIssued: matIssued.pillow !== false },
-    { name: 'Bedsheet', isIssued: matIssued.bedsheet !== false },
-    { name: 'Blanket', isIssued: matIssued.blanket !== false }
-  ];
-  materials.forEach((mat, idx) => {
-    const r = 9 + idx;
-    ws.mergeCells(`C${r}:D${r}`);
-    ws.mergeCells(`G${r}:I${r}`);
-    ws.getCell(`B${r}`).value = idx + 1;
-    ws.getCell(`C${r}`).value = mat.name;
-    ws.getCell(`E${r}`).value = mat.isIssued ? 'YES (1)' : '-';
-    ws.getCell(`F${r}`).value = mat.isIssued ? '-' : 'NO';
-    ws.getCell(`G${r}`).value = idx === 0 ? `${docRefNo} (${occ.entryDate || todayStr})` : '';
-    ['B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'].forEach(c => {
+  const COLS = ['B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'];
+  const font = (bold = false, size = 10, italic = false) => ({ name: 'Calibri', size, bold, italic });
+  const box = (range, { fill = false, bold = false, align = 'center' } = {}) => {
+    const [from, to] = range.split(':');
+    const cols = COLS.slice(COLS.indexOf(from[0]), COLS.indexOf((to || from)[0]) + 1);
+    const rowFrom = parseInt(from.slice(1), 10), rowTo = parseInt((to || from).slice(1), 10);
+    for (let r = rowFrom; r <= rowTo; r++) cols.forEach(c => {
       const cell = ws.getCell(`${c}${r}`);
       cell.border = thinBorder;
-      cell.font = { name: 'Calibri', size: 10 };
-      cell.alignment = { horizontal: c === 'C' ? 'left' : 'center', vertical: 'middle' };
+      if (fill) cell.fill = headerFill;
+      cell.font = font(bold);
+      cell.alignment = { horizontal: align, vertical: 'middle', wrapText: true };
     });
-  });
+  };
+  const put = (addr, value) => { ws.getCell(addr).value = value; };
 
-  ws.mergeCells('B14:I14');
-  ws.getCell('B14').value = 'Note: Employee has to return the received items in case of vacating the accommodation.';
-  ws.getCell('B14').font = { name: 'Calibri', size: 10, bold: true, italic: true };
+  // Header: logo | title | doc ref + date
+  await addLogoToWorkbook(wb, ws, { col: 1.1, row: 0.2 }, { width: 95, height: 40 });
+  ws.mergeCells('C1:G2'); ws.mergeCells('H1:I1'); ws.mergeCells('H2:I2'); ws.mergeCells('B1:B2');
+  put('C1', 'EMPLOYEE NEW ARRIVAL - MATERIAL ISSUANCE FORM');
+  put('H1', `Doc. Ref.: ${docRefNo}`);
+  put('H2', `Date: ${todayStr}`);
+  box('B1:I2');
+  ws.getCell('C1').font = font(true, 13);
+  ws.getCell('H1').alignment = { horizontal: 'left', vertical: 'middle' };
+  ws.getCell('H2').alignment = { horizontal: 'left', vertical: 'middle' };
+  ws.getRow(1).height = 24; ws.getRow(2).height = 24;
 
-  ws.mergeCells('C16:D16');
-  ws.mergeCells('E16:F16');
-  ws.mergeCells('G16:I16');
-  ws.getCell('C16').value = 'Requested by (Employee)';
-  ws.getCell('E16').value = 'Issued by (Camp Boss)';
-  ws.getCell('G16').value = 'Approved by (Accommodation Head)';
-  ['B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'].forEach(c => {
-    ws.getCell(`${c}16`).font = { name: 'Calibri', size: 10, bold: true };
-    ws.getCell(`${c}16`).fill = headerFill;
-    ws.getCell(`${c}16`).border = thinBorder;
-  });
+  // Employee details line
+  ws.mergeCells('B3:C3'); ws.mergeCells('D3:G3'); ws.mergeCells('H3:I3');
+  put('B3', 'Employee Details:');
+  put('D3', `Arrival Type :   Overseas [${isOverseas ? 'X' : '  '}]     Local Residency Transfer [${!isOverseas ? 'X' : '  '}]`);
+  put('H3', `Arrival Date :  ${occ.entryDate || todayStr}`);
+  box('B3:I3', { bold: true });
+  ws.getCell('B3').alignment = { horizontal: 'left', vertical: 'middle' };
+  ws.getRow(3).height = 28;
 
-  const signRows = [
-    { r: 17, label: 'Name:', c1: occ.employeeName, c2: meta.issuedByName || 'Camp Supervisor', c3: meta.approvedByName || 'Mohamed Bayoumi' },
-    { r: 18, label: 'Designation:', c1: occ.title, c2: 'Camp Boss', c3: 'Accommodation Dept Head' },
-    { r: 19, label: 'Signature & Date:', c1: todayStr, c2: todayStr, c3: todayStr }
+  // Employee table: 6 columns
+  ws.mergeCells('D4:E4'); ws.mergeCells('H4:I4'); ws.mergeCells('D5:E5'); ws.mergeCells('H5:I5');
+  put('B4', 'Project / Dept. No.'); put('C4', 'Emp. Code'); put('D4', 'Name'); put('F4', 'Nationality'); put('G4', 'Passport / Civil ID No.'); put('H4', 'Designation');
+  box('B4:I4', { fill: true, bold: true });
+  put('B5', occ.costCenter || ''); put('C5', occ.employeeId || ''); put('D5', occ.employeeName || ''); put('F5', occ.nationality || '');
+  put('G5', [occ.passportNo, occ.civilId].filter(Boolean).join(' / ')); put('H5', `${occ.title || ''}${occ.roomGrade ? ` (${occ.roomGrade})` : ''}`);
+  box('B5:I5');
+  ws.getRow(5).height = 36;
+
+  // Materials table
+  ws.mergeCells('B7:B8'); ws.mergeCells('C7:C8'); ws.mergeCells('D7:E7'); ws.mergeCells('F7:F8'); ws.mergeCells('G7:G8'); ws.mergeCells('H7:I8');
+  put('B7', 'Sl. No.'); put('C7', 'List of Materials'); put('D7', 'Total Qty Issued'); put('D8', 'YES'); put('E8', 'No');
+  put('F7', 'Accommodation Request Ref. No. & Date'); put('G7', 'Assigned Camp No.'); put('H7', 'Assigned Room No.');
+  box('B7:I8', { fill: true, bold: true });
+  ws.getRow(7).height = 24; ws.getRow(8).height = 24;
+
+  const materials = [
+    { name: 'Mattress', key: 'mattress' }, { name: 'Pillow', key: 'pillow' },
+    { name: 'Bedsheet', key: 'bedsheet' }, { name: 'Blanket', key: 'blanket' }
   ];
-  signRows.forEach(sr => {
-    ws.mergeCells(`C${sr.r}:D${sr.r}`);
-    ws.mergeCells(`E${sr.r}:F${sr.r}`);
-    ws.mergeCells(`G${sr.r}:I${sr.r}`);
-    ws.getCell(`B${sr.r}`).value = sr.label;
-    ws.getCell(`B${sr.r}`).font = { name: 'Calibri', size: 10, bold: true };
-    ws.getCell(`C${sr.r}`).value = sr.c1;
-    ws.getCell(`E${sr.r}`).value = sr.c2;
-    ws.getCell(`G${sr.r}`).value = sr.c3;
-    ['B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'].forEach(c => { ws.getCell(`${c}${sr.r}`).border = thinBorder; });
+  materials.forEach((m, idx) => {
+    const r = 9 + idx;
+    const issued = matIssued[m.key] !== false;
+    put(`B${r}`, idx + 1); put(`C${r}`, m.name);
+    put(`D${r}`, issued ? 1 : ''); put(`E${r}`, issued ? '' : 'X');
   });
+  ws.mergeCells('F9:F13'); ws.mergeCells('G9:G13'); ws.mergeCells('H9:I13');
+  put('F9', `${docRefNo} (${todayStr})`); put('G9', occ.campNo || ''); put('H9', occ.roomNo || '');
+  box('B9:I13');
+  for (let r = 9; r <= 12; r++) ws.getCell(`C${r}`).alignment = { horizontal: 'left', vertical: 'middle' };
+  ws.getCell('G9').font = font(true); ws.getCell('H9').font = font(true);
+
+  ws.mergeCells('B15:I15');
+  put('B15', 'Note:  Employee has to return the received items in case of vacating the accommodation.');
+  ws.getCell('B15').font = font(true, 10, true);
+
+  // Sign-off table (left blank for wet signatures)
+  ws.mergeCells('C17:D17'); ws.mergeCells('E17:G17'); ws.mergeCells('H17:I17');
+  put('C17', 'Requested by'); put('E17', 'Issued by'); put('H17', 'Approved by');
+  box('B17:I17', { fill: true, bold: true });
+  ['Name:', 'Designation:', 'Signature:', 'Date:'].forEach((label, i) => {
+    const r = 18 + i;
+    ws.mergeCells(`C${r}:D${r}`); ws.mergeCells(`E${r}:G${r}`); ws.mergeCells(`H${r}:I${r}`);
+    put(`B${r}`, label);
+    box(`B${r}:I${r}`);
+    ws.getCell(`B${r}`).font = font(true);
+    ws.getCell(`B${r}`).alignment = { horizontal: 'left', vertical: 'middle' };
+    ws.getRow(r).height = 24;
+  });
+
+  // Footer: issue / revision no, page, form no
+  ws.mergeCells('B23:D23'); ws.mergeCells('E23:G23'); ws.mergeCells('H23:I23');
+  put('B23', `${footer.issueNo}/ ${footer.issueDate}`); put('E23', 'Page 1 of 1'); put('H23', footer.formNo);
+  ws.getCell('B23').font = font(false, 9); ws.getCell('E23').font = font(false, 9); ws.getCell('H23').font = font(false, 9);
+  ws.getCell('B23').alignment = { horizontal: 'left' }; ws.getCell('E23').alignment = { horizontal: 'center' }; ws.getCell('H23').alignment = { horizontal: 'right' };
 
   await downloadWorkbook(wb, `Material Issuance Form - ${occ.employeeId} - ${occ.employeeName}.xlsx`);
 }
