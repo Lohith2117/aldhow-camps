@@ -109,14 +109,15 @@ const assertCampAccess = (req, campNo) => {
 
 app.get('/api/bootstrap', async (req, res) => {
   try {
-    const [users, emps, camps, floors, flats, rooms, ccs, leaves, rtds, trs, acts, others, maint, misc, stays, ccHist, extraLines, rateRows] = await Promise.all([
+    const [users, emps, camps, floors, flats, rooms, ccs, leaves, rtds, trs, acts, others, maint, misc, stays, ccHist, extraLines, rateRows, formRows] = await Promise.all([
       pool.query('SELECT * FROM users'), pool.query('SELECT * FROM employees'), pool.query('SELECT * FROM camps'),
       pool.query('SELECT * FROM floors'), pool.query('SELECT * FROM flats'), pool.query('SELECT * FROM rooms'),
       pool.query('SELECT * FROM cost_centers'), pool.query('SELECT * FROM leave_logs'), pool.query('SELECT * FROM rtd_logs'),
       pool.query('SELECT * FROM transfer_requests'), pool.query('SELECT * FROM activity_logs ORDER BY timestamp DESC LIMIT 500'),
       pool.query('SELECT * FROM billing_other_costs'), pool.query('SELECT * FROM maintenance_logs'), pool.query('SELECT * FROM misconduct_logs'),
       pool.query('SELECT * FROM stay_history ORDER BY start_date, id'), pool.query('SELECT * FROM cost_center_history ORDER BY end_date, id'), pool.query('SELECT * FROM extra_invoice_lines ORDER BY id'),
-      pool.query('SELECT non_manual_kwd, manual_kwd FROM billing_rates WHERE id = 1').catch(() => ({ rows: [] }))
+      pool.query('SELECT non_manual_kwd, manual_kwd FROM billing_rates WHERE id = 1').catch(() => ({ rows: [] })),
+      pool.query('SELECT issue_no, issue_date, form_no FROM form_settings WHERE id = 1').catch(() => ({ rows: [] }))
     ]);
 
     const isEditor = req.user.role === 'CAMP_EDITOR';
@@ -159,6 +160,7 @@ app.get('/api/bootstrap', async (req, res) => {
       transferRequests: trs.rows.map(t => ({ id: t.id, employeeId: t.employee_id, employeeName: t.employee_name, fromCostCenter: t.from_cost_center, fromDivision: t.from_division, toCostCenter: t.to_cost_center, toDivision: t.to_division, reason: t.reason, status: t.status, requestedBy: t.requested_by, requestedByRole: t.requested_by_role, reviewedBy: t.reviewed_by, reviewDate: t.review_date })),
       activityLogs: acts.rows.map(a => ({ id: a.id, actorName: a.actor_name, actorRole: a.actor_role, category: a.category, actionTitle: a.action_title, details: a.details, campNo: a.camp_no, timestamp: a.timestamp })),
       rates: rateRows.rows[0] ? { nonManual: Number(rateRows.rows[0].non_manual_kwd), manual: Number(rateRows.rows[0].manual_kwd) } : null,
+      formSettings: formRows.rows[0] ? { issueNo: formRows.rows[0].issue_no, issueDate: formRows.rows[0].issue_date, formNo: formRows.rows[0].form_no } : null,
       extraInvoiceLines: extraLines.rows.map(x => ({ id: x.id, billingPeriod: x.billing_period, costCenter: x.cost_center, category: x.category, description: x.description, quantity: Number(x.quantity), unitRateKwd: Number(x.unit_rate_kwd), createdBy: x.created_by })),
       otherCosts: others.rows.map(o => ({ id: o.id, billingPeriod: o.billing_period, costCenter: o.cost_center, otherCostKwd: o.other_cost_kwd, otherCostDescription: o.other_cost_description, updatedBy: o.updated_by })),
       maintenanceLogs: maint.rows.filter(filterScope).map(m => ({ id: m.id, date: m.date, issueDetails: m.issue_details, reportedByEmpId: m.reported_by_emp_id, roomNo: m.room_no, status: m.status })),
@@ -501,6 +503,22 @@ app.put('/api/billing/rates', async (req, res) => {
     await client.query(`INSERT INTO billing_rates (id, non_manual_kwd, manual_kwd, updated_by) VALUES (1, $1, $2, $3)
       ON CONFLICT (id) DO UPDATE SET non_manual_kwd = EXCLUDED.non_manual_kwd, manual_kwd = EXCLUDED.manual_kwd, updated_by = EXCLUDED.updated_by, updated_at = CURRENT_TIMESTAMP`, [nonManual, manual, req.user.name]);
     await logActivity(client, req, 'BILLING', 'Updated monthly bed rates', `Non-Manual ${nonManual} KWD, Manual ${manual} KWD`);
+    await client.query('COMMIT');
+    res.json({ success: true });
+  } catch (err) { console.error(req.method, req.originalUrl, 'ERROR:', err.message); await client.query('ROLLBACK'); res.status(500).json({ error: 'Server error' }); } finally { client.release(); }
+});
+
+app.put('/api/form-settings', async (req, res) => {
+  if (req.user.role !== 'SUPER_ADMIN') return res.status(403).json({ error: 'Forbidden' });
+  const clean = (v, max) => String(v ?? '').trim().slice(0, max);
+  const issueNo = clean(req.body.issueNo, 60), issueDate = clean(req.body.issueDate, 40), formNo = clean(req.body.formNo, 60);
+  if (!issueNo || !issueDate || !formNo) return res.status(400).json({ error: 'Issue / revision no, issue date and form no are all required' });
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query(`INSERT INTO form_settings (id, issue_no, issue_date, form_no, updated_by) VALUES (1, $1, $2, $3, $4)
+      ON CONFLICT (id) DO UPDATE SET issue_no = EXCLUDED.issue_no, issue_date = EXCLUDED.issue_date, form_no = EXCLUDED.form_no, updated_by = EXCLUDED.updated_by, updated_at = CURRENT_TIMESTAMP`, [issueNo, issueDate, formNo, req.user.name]);
+    await logActivity(client, req, 'SETTINGS', 'Updated printed form footer', `${issueNo} / ${issueDate} / ${formNo}`);
     await client.query('COMMIT');
     res.json({ success: true });
   } catch (err) { console.error(req.method, req.originalUrl, 'ERROR:', err.message); await client.query('ROLLBACK'); res.status(500).json({ error: 'Server error' }); } finally { client.release(); }
