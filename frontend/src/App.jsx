@@ -10,7 +10,7 @@ import ExcelJS from 'exceljs';
 import dhowLogoImg from './assets/dhow-logo.png';
 import { apiFetch } from './utils/api';
 
-import { printFormattedElement } from './utils/reportGenerators';
+import { printFormattedElement, setFormFooter } from './utils/reportGenerators';
 import { EmployeePhoto, PhotoPicker, persistEmployeePhoto } from './components/EmployeePhoto';
 import OccupantHistoryModal from './components/OccupantHistoryModal';
 import { toDay, dayToIso, parsePeriod, periodLabel, chargesForMonth, monthsOfStay, buildPieces } from './utils/billing';
@@ -63,6 +63,14 @@ export default function App() {
   const ratesDirty = useRef(false);
   const [formSettings, setFormSettings] = useState({ issueNo: 'Issue 2.0', issueDate: '13-Apr-2025', formNo: 'MSP 150/ Form 04' });
   const [footerDraft, setFooterDraft] = useState(null);
+  useEffect(() => { setFormFooter(formSettings); }, [formSettings]);
+  const previewFooter = (formNo) => (
+    <div className="flex justify-between items-center pt-2 text-[11px]">
+      <span>{formSettings.issueNo}/ {formSettings.issueDate}</span>
+      <span>Page 1 of 1</span>
+      <span>{formNo}</span>
+    </div>
+  );
   const [extraInvoiceModal, setExtraInvoiceModal] = useState(null);
   const [historyOccupant, setHistoryOccupant] = useState(null);
   const [extraInvoiceCategory, setExtraInvoiceCategory] = useState('Transport');
@@ -2539,7 +2547,7 @@ export default function App() {
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => printFormattedElement('modal-preview-print-area', 'Al-Dhow Official Document', reportPreviewModal.type === 'daily' || reportPreviewModal.type === 'issuance')}
+                  onClick={() => printFormattedElement('modal-preview-print-area', 'Al-Dhow Official Document', reportPreviewModal.type === 'daily' || reportPreviewModal.type === 'issuance' || reportPreviewModal.type === 'relocation')}
                   className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl font-bold flex items-center gap-1.5 cursor-pointer"
                 >
                   <Printer className="w-4 h-4" /> Print / Save PDF
@@ -2723,7 +2731,7 @@ export default function App() {
                       <div data-no-print="true" className="mt-3 border border-dashed border-slate-300 rounded-xl p-3 bg-slate-50">
                         {!footerDraft ? (
                           <button type="button" onClick={() => setFooterDraft({ ...formSettings })} className="text-cyan-700 font-bold hover:underline cursor-pointer">
-                            Edit form footer (revision no. / issue date / form no.)
+                            Edit form footer (issue / revision no. and date for all forms; form no. for this form)
                           </button>
                         ) : (
                           <div className="space-y-2">
@@ -2751,126 +2759,227 @@ export default function App() {
                 );
               })()}
 
-              {reportPreviewModal.type === 'summary' && (
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <img src={dhowLogoImg} alt="Dhow" className="h-10 w-auto" />
-                    <h2 className="text-base font-bold uppercase">CAMP OCCUPANCY SUMMARY STATUS</h2>
-                    <span className="font-mono text-xs font-bold border border-black px-3 py-1">Date: {todayStr}</span>
-                  </div>
-                  <table className="w-full border-collapse text-xs">
-                    <thead>
-                      <tr className="bg-slate-100">
-                        <th className="border border-black p-1.5">Sr. No.</th>
-                        <th className="border border-black p-1.5">Accommodation No.</th>
-                        <th className="border border-black p-1.5">Total Capacity</th>
-                        <th className="border border-black p-1.5">Occupied</th>
-                        <th className="border border-black p-1.5">Vacation</th>
-                        <th className="border border-black p-1.5">RTD</th>
-                        <th className="border border-black p-1.5">Remarks</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {camps.map((camp, idx) => {
-                        let cap = 0;
-                        camp.floors.forEach(fl => fl.flats.forEach(ft => ft.rooms.forEach(rm => { cap += rm.capacity; })));
-                        const inCamp = occupants.filter(o => o.campNo === camp.campNo);
-                        const onJob = inCamp.filter(o => o.employeeStatus === 'On Job').length;
-                        const onLeave = inCamp.filter(o => o.employeeStatus === 'On Leave').length;
-                        const rtdCount = rtdLogs.filter(r => r.vacatedCampNo === camp.campNo).length;
-                        return (
-                          <tr key={camp.id} className="text-center">
-                            <td className="border border-black p-1.5">{idx + 1}</td>
-                            <td className="border border-black p-1.5 text-left font-bold">{camp.campNo} ({camp.campArea})</td>
-                            <td className="border border-black p-1.5">{cap}</td>
-                            <td className="border border-black p-1.5 font-bold">{onJob + onLeave}</td>
-                            <td className="border border-black p-1.5">{onLeave}</td>
-                            <td className="border border-black p-1.5">{rtdCount}</td>
-                            <td className="border border-black p-1.5 text-left">{cap - (onJob + onLeave)} Beds Vacant</td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-
-              {reportPreviewModal.type === 'daily' && (
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <img src={dhowLogoImg} alt="Dhow" className="h-10 w-auto" />
-                    <h2 className="text-base font-bold uppercase">
-                      DAILY OCCUPANCY REPORT — {(reportPreviewModal.camp || activeCamp)?.campNo}
-                    </h2>
-                    <span className="font-mono text-xs font-bold">Date: {todayStr}</span>
-                  </div>
-                  <table className="w-full border-collapse text-xs">
-                    <thead>
-                      <tr className="bg-slate-100">
-                        <th className="border border-black p-1.5">Sr. No.</th>
-                        <th className="border border-black p-1.5">Code*</th>
-                        <th className="border border-black p-1.5">Name</th>
-                        <th className="border border-black p-1.5">Designation</th>
-                        <th className="border border-black p-1.5">Project/Dept</th>
-                        <th className="border border-black p-1.5">Room No.</th>
-                        <th className="border border-black p-1.5">Status</th>
-                        <th className="border border-black p-1.5">Arrival</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {occupants.filter(o => o.campNo === (reportPreviewModal.camp || activeCamp)?.campNo).map((occ, idx) => (
-                        <tr key={occ.employeeId} className="text-center">
-                          <td className="border border-black p-1.5">{idx + 1}</td>
-                          <td className="border border-black p-1.5 font-mono">#{occ.employeeId}</td>
-                          <td className="border border-black p-1.5 text-left font-semibold">{occ.employeeName}</td>
-                          <td className="border border-black p-1.5 text-left">{occ.title}</td>
-                          <td className="border border-black p-1.5">{occ.costCenter}</td>
-                          <td className="border border-black p-1.5 font-mono">{occ.roomNo}</td>
-                          <td className="border border-black p-1.5">{statusLabel(occ.employeeStatus)}</td>
-                          <td className="border border-black p-1.5">{occ.entryDate}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-
-              {reportPreviewModal.type === 'relocation' && reportPreviewModal.record && (
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between border-b-2 border-black pb-3">
-                    <img src={dhowLogoImg} alt="Dhow" className="h-10 w-auto" />
-                    <h2 className="text-base font-bold uppercase">OCCUPANTS RELOCATION FORM</h2>
-                    <div className="text-right font-mono text-xs">
-                      <div><strong>Doc. Ref.:</strong> {reportPreviewModal.record.docRef}</div>
-                      <div><strong>Date:</strong> {reportPreviewModal.record.relocationDate}</div>
+              {reportPreviewModal.type === 'summary' && (() => {
+                const yest = new Date(Date.now() - 86400000);
+                const yestText = yest.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: '2-digit' }).replace(/ /g, '-');
+                const nowText = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: '2-digit' }).replace(/ /g, '/');
+                const c = 'border border-black px-2 py-1';
+                const h = `${c} text-center font-bold bg-slate-100`;
+                const blankRows = Math.max(0, 12 - camps.length);
+                return (
+                  <div className="text-xs">
+                    <div className="flex items-center justify-between pb-3">
+                      <img src={dhowLogoImg} alt="Dhow" className="h-10 w-auto" />
+                      <h2 className="text-base font-bold uppercase">CAMP OCCUPANCY SUMMARY STATUS</h2>
+                      <span className="w-14"></span>
                     </div>
+                    <div className="border-2 border-black p-1.5 space-y-1.5">
+                      <div className="flex justify-end items-center gap-2 font-bold">
+                        <span>Date:</span><span className="border border-black px-6 py-0.5 font-normal">{nowText}</span>
+                      </div>
+                      <table className="w-full border-collapse">
+                        <thead>
+                          <tr>
+                            <th className={h}>Sr. No.</th>
+                            <th className={h}>Accommodation No.</th>
+                            <th className={h}>Total Capacity [No. of Beds]</th>
+                            <th className={h}>Total Bed Space Occupied as on {yestText}</th>
+                            <th className={h}>Vacation</th>
+                            <th className={h}>RTD</th>
+                            <th className={h}>Remarks</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {camps.map((camp, idx) => {
+                            let cap = 0;
+                            camp.floors.forEach(fl => fl.flats.forEach(ft => ft.rooms.forEach(rm => { cap += rm.capacity; })));
+                            const inCamp = occupants.filter(o => o.campNo === camp.campNo);
+                            const onJob = inCamp.filter(o => o.employeeStatus === 'On Job').length;
+                            const onLeave = inCamp.filter(o => o.employeeStatus === 'On Leave').length;
+                            const rtdCount = rtdLogs.filter(r => r.vacatedCampNo === camp.campNo).length;
+                            return (
+                              <tr key={camp.id} className="text-center">
+                                <td className={c}>{idx + 1}</td>
+                                <td className={`${c} text-left`}>{camp.campNo} ({camp.campArea})</td>
+                                <td className={c}>{cap}</td>
+                                <td className={c}>{onJob + onLeave}</td>
+                                <td className={c}>{onLeave}</td>
+                                <td className={c}>{rtdCount}</td>
+                                <td className={`${c} text-left`}>{cap - (onJob + onLeave)} Beds Vacant</td>
+                              </tr>
+                            );
+                          })}
+                          {Array.from({ length: blankRows }).map((_, i) => (
+                            <tr key={`b${i}`}>{Array.from({ length: 7 }).map((__, k) => <td key={k} className={`${c} h-5`}></td>)}</tr>
+                          ))}
+                        </tbody>
+                      </table>
+                      <table className="w-full border-collapse">
+                        <tbody>
+                          <tr><td colSpan={4} className={h}>Inspection Details</td></tr>
+                          <tr>
+                            <td className={`${c} font-bold w-1/4`}>Type of Inspection:</td><td className={`${c} w-1/4`}></td>
+                            <td className={`${c} font-bold w-1/4`}>Conducted at:</td><td className={`${c} w-1/4`}></td>
+                          </tr>
+                          <tr>
+                            <td className={`${c} font-bold`}>Camp Boss's Weekly Inspection conducted at:</td><td colSpan={3} className={c}></td>
+                          </tr>
+                        </tbody>
+                      </table>
+                      <table className="w-full border-collapse">
+                        <tbody>
+                          <tr><td colSpan={3} className={h}>Accommodation Department Head's approval</td></tr>
+                          <tr><td colSpan={3} className={`${c} h-14 align-top`}>Remarks:</td></tr>
+                          <tr>
+                            <td className={`${c} font-bold`}>Name:</td>
+                            <td className={`${c} font-bold`}>Signature:</td>
+                            <td className={`${c} font-bold`}>Date:</td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+                    {previewFooter('MSP 150/ Form 05')}
                   </div>
-                  <table className="w-full border-collapse text-xs">
-                    <thead>
-                      <tr className="bg-slate-100">
-                        <th className="border border-black p-1.5">Employee ID</th>
-                        <th className="border border-black p-1.5">Employee Name</th>
-                        <th className="border border-black p-1.5">Designation</th>
-                        <th className="border border-black p-1.5">From</th>
-                        <th className="border border-black p-1.5">To</th>
-                        <th className="border border-black p-1.5">Relocation Date</th>
-                        <th className="border border-black p-1.5">Remarks & Ref</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      <tr className="text-center">
-                        <td className="border border-black p-1.5 font-mono font-bold">#{reportPreviewModal.record.employeeId}</td>
-                        <td className="border border-black p-1.5 font-bold">{reportPreviewModal.record.employeeName}</td>
-                        <td className="border border-black p-1.5">{reportPreviewModal.record.title}</td>
-                        <td className="border border-black p-1.5 font-mono">{reportPreviewModal.record.fromRoom}</td>
-                        <td className="border border-black p-1.5 font-mono font-bold">{reportPreviewModal.record.toRoom}</td>
-                        <td className="border border-black p-1.5">{reportPreviewModal.record.relocationDate}</td>
-                        <td className="border border-black p-1.5">[Ref: {reportPreviewModal.record.docRef}] {reportPreviewModal.record.reason}</td>
-                      </tr>
-                    </tbody>
-                  </table>
-                </div>
-              )}
+                );
+              })()}
+
+              {reportPreviewModal.type === 'daily' && (() => {
+                const campInfo = reportPreviewModal.camp || activeCamp;
+                const list = occupants.filter(o => o.campNo === campInfo?.campNo);
+                const c = 'border border-black px-1.5 py-1';
+                const h = `${c} text-center font-bold bg-slate-100`;
+                const blank = Math.max(0, 22 - list.length);
+                return (
+                  <div className="text-xs">
+                    <div className="flex items-start justify-between">
+                      <img src={dhowLogoImg} alt="Dhow" className="h-10 w-auto" />
+                      <h2 className="text-base font-bold uppercase text-center pt-1">DAILY OCCUPANCY REPORT</h2>
+                      <div className="text-right text-[11px]">
+                        <div>Doc. Ref. No.:</div>
+                        <div>Date: {todayStr}</div>
+                      </div>
+                    </div>
+                    <div className="flex items-end gap-2 pt-5 pb-1.5">
+                      <span>Accommodation No.:</span>
+                      <span className="border-b border-black min-w-[160px] px-1 font-semibold">{campInfo?.campNo}</span>
+                      <span className="ml-auto">Area:</span>
+                      <span className="border-b border-black min-w-[160px] px-1 font-semibold">{campInfo?.campArea}</span>
+                    </div>
+                    <table className="w-full border-collapse">
+                      <thead>
+                        <tr>
+                          <th rowSpan={2} className={h}>Sr. No.</th>
+                          <th colSpan={4} className={h}>Employee</th>
+                          <th colSpan={2} className={h}>Occupancy</th>
+                          <th colSpan={2} className={h}>Date</th>
+                          <th rowSpan={2} className={h}>Entered by</th>
+                        </tr>
+                        <tr>
+                          <th className={h}>Code*</th>
+                          <th className={h}>Name</th>
+                          <th className={h}>Designation</th>
+                          <th className={h}>Project/ Dept. No.</th>
+                          <th className={h}>Room No.</th>
+                          <th className={h}>Status</th>
+                          <th className={h}>Arrival</th>
+                          <th className={h}>Leaving</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {list.map((occ, idx) => (
+                          <tr key={occ.employeeId} className="text-center">
+                            <td className={c}>{idx + 1}</td>
+                            <td className={c}>{occ.employeeId}</td>
+                            <td className={`${c} text-left`}>{occ.employeeName}</td>
+                            <td className={`${c} text-left`}>{occ.title}</td>
+                            <td className={c}>{occ.costCenter}</td>
+                            <td className={c}>{occ.roomNo}</td>
+                            <td className={c}>{statusLabel(occ.employeeStatus)}</td>
+                            <td className={c}>{occ.entryDate ? String(occ.entryDate).slice(0, 10) : ''}</td>
+                            <td className={c}>{occ.exitDate ? String(occ.exitDate).slice(0, 10) : '-'}</td>
+                            <td className={c}></td>
+                          </tr>
+                        ))}
+                        {Array.from({ length: blank }).map((_, i) => (
+                          <tr key={`b${i}`}>{Array.from({ length: 10 }).map((__, k) => <td key={k} className={`${c} h-5`}></td>)}</tr>
+                        ))}
+                      </tbody>
+                    </table>
+                    <div className="text-[9px] italic pt-1">Note: * - Employee code refers herein Al Dhow ID No, Civil ID No. and Passport No.</div>
+                    {previewFooter('MSP 150/ Form 03')}
+                  </div>
+                );
+              })()}
+
+              {reportPreviewModal.type === 'relocation' && reportPreviewModal.record && (() => {
+                const rec = reportPreviewModal.record;
+                const c = 'border border-black px-1.5 py-1';
+                const h = `${c} text-center font-bold bg-slate-100`;
+                return (
+                  <div className="text-xs">
+                    <div className="flex items-start justify-between">
+                      <img src={dhowLogoImg} alt="Dhow" className="h-10 w-auto" />
+                      <div className="text-center">
+                        <h2 className="text-base font-bold uppercase">OCCUPANTS RELOCATION FORM</h2>
+                        <div className="text-[10px] italic">(For Accommodation Department Use only)</div>
+                      </div>
+                      <div className="text-right text-[11px]">
+                        <div>Doc. Ref. No.: {rec.docRef}</div>
+                        <div>Date: {todayStr}</div>
+                      </div>
+                    </div>
+                    <div className="border-2 border-black mt-3">
+                      <table className="w-full border-collapse">
+                        <thead>
+                          <tr>
+                            <th className={h}>Sr. No.</th>
+                            <th className={h}>Employee ID</th>
+                            <th className={h}>Employee Name</th>
+                            <th className={h}>Designation</th>
+                            <th className={h}>From</th>
+                            <th className={h}>To</th>
+                            <th className={h}>Date of Relocation</th>
+                            <th className={h}>Remarks</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          <tr className="text-center">
+                            <td className={c}>1</td>
+                            <td className={c}>{rec.employeeId}</td>
+                            <td className={`${c} text-left`}>{rec.employeeName}</td>
+                            <td className={c}>{rec.title}</td>
+                            <td className={c}>{rec.fromRoom}</td>
+                            <td className={c}>{rec.toRoom}</td>
+                            <td className={c}>{rec.relocationDate}</td>
+                            <td className={`${c} text-left`}>[Ref: {rec.docRef}] {rec.reason}</td>
+                          </tr>
+                          {Array.from({ length: 12 }).map((_, i) => (
+                            <tr key={`b${i}`}>{Array.from({ length: 8 }).map((__, k) => <td key={k} className={`${c} h-5`}></td>)}</tr>
+                          ))}
+                        </tbody>
+                      </table>
+                      <table className="w-full border-collapse">
+                        <thead>
+                          <tr>
+                            <th className={`${h} w-28`}></th>
+                            <th className={h}>Prepared by</th>
+                            <th className={h}>Reviewed by</th>
+                            <th className={h}>Approved by</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {['Name', 'Designation:', 'Signature:', 'Date:'].map(l => (
+                            <tr key={l} className="h-6">
+                              <td className={`${c} font-bold`}>{l}</td><td className={c}></td><td className={c}></td><td className={c}></td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                    {previewFooter('MSP 150/ Form 06')}
+                  </div>
+                );
+              })()}
             </div>
           </div>
         </div>
