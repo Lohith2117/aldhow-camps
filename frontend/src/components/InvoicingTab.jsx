@@ -1,6 +1,51 @@
 import React from 'react';
 import { Receipt, Download, Tag, SlidersHorizontal } from 'lucide-react';
 
+// Others / misc cost cells: type freely, save when you leave the box or press Enter.
+function OtherCostCells({ amount, description, canEdit, onSave }) {
+  const [amt, setAmt] = React.useState(amount === 0 || amount === undefined || amount === null ? '' : String(amount));
+  const [desc, setDesc] = React.useState(description || '');
+  const commit = () => {
+    const n = amt === '' ? 0 : Number(amt);
+    if (!Number.isFinite(n) || n < 0) { setAmt(amount ? String(amount) : ''); return; }
+    if (n === Number(amount || 0) && desc === (description || '')) return;
+    onSave(n, desc);
+  };
+  const onEnter = (e) => { if (e.key === 'Enter') e.currentTarget.blur(); };
+  return (
+    <>
+      <td className="py-3.5 px-4 bg-purple-50/30">
+        <div className="flex items-center gap-1.5">
+          <input
+            type="text"
+            inputMode="decimal"
+            placeholder="0.000"
+            value={amt}
+            onChange={(e) => { if (/^\d*\.?\d{0,3}$/.test(e.target.value)) setAmt(e.target.value); }}
+            onBlur={commit}
+            onKeyDown={onEnter}
+            readOnly={!canEdit}
+            className="w-24 bg-white border border-purple-300 rounded-lg px-2 py-1 text-right font-mono font-bold text-purple-800 focus:outline-none focus:ring-2 focus:ring-purple-500"
+          />
+          <span className="text-[10px] font-mono text-purple-700">KWD</span>
+        </div>
+      </td>
+      <td className="py-3.5 px-4 bg-purple-50/30">
+        <input
+          type="text"
+          placeholder="e.g. Catering, Transport, Utilities..."
+          value={desc}
+          onChange={(e) => setDesc(e.target.value)}
+          onBlur={commit}
+          onKeyDown={onEnter}
+          readOnly={!canEdit}
+          className="w-52 bg-white border border-purple-200 rounded-lg px-2.5 py-1 text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-purple-500"
+        />
+      </td>
+    </>
+  );
+}
+
 export default function InvoicingTab({
   billingPeriod,
   setBillingPeriod,
@@ -167,30 +212,13 @@ export default function InvoicingTab({
                       <div className="font-mono font-bold text-amber-700">{item.manualBeds} Beds</div>
                       <div className="text-[11px] text-slate-500 font-mono">{item.manualAmountKWD.toFixed(3)} KWD</div>
                     </td>
-                    <td className="py-3.5 px-4 bg-purple-50/30">
-                      <div className="flex items-center gap-1.5">
-                        <input
-                          type="number"
-                          step="0.5"
-                          min="0"
-                          value={miscObj.amount}
-                          onChange={(e) => onUpdateOtherCost(item.costCenter, Number(e.target.value), miscObj.description)}
-                          readOnly={!canEditAmounts}
-                          className="w-24 bg-white border border-purple-300 rounded-lg px-2 py-1 text-right font-mono font-bold text-purple-800 focus:outline-none focus:ring-2 focus:ring-purple-500"
-                        />
-                        <span className="text-[10px] font-mono text-purple-700">KWD</span>
-                      </div>
-                    </td>
-                    <td className="py-3.5 px-4 bg-purple-50/30">
-                      <input
-                        type="text"
-                        placeholder="e.g. Catering, Transport, Utilities..."
-                        value={miscObj.description}
-                        onChange={(e) => onUpdateOtherCost(item.costCenter, miscObj.amount, e.target.value)}
-                        readOnly={!canEditAmounts}
-                        className="w-52 bg-white border border-purple-200 rounded-lg px-2.5 py-1 text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-purple-500"
-                      />
-                    </td>
+                    <OtherCostCells
+                      key={`${item.costCenter}-${miscObj.amount}-${miscObj.description}`}
+                      amount={miscObj.amount}
+                      description={miscObj.description}
+                      canEdit={canEditAmounts}
+                      onSave={(amt, desc) => onUpdateOtherCost(item.costCenter, amt, desc)}
+                    />
                     <td className="py-3.5 px-4 text-right font-black text-sm text-slate-900 font-mono">
                       {item.totalAmountKWD.toFixed(3)} KWD
                     </td>
