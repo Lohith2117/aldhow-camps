@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import {
-  Download, Printer, Building2, UserCheck, ShieldAlert, Wrench, Calendar, LogOut
+  Download, Printer, Building2, UserCheck, ShieldAlert, Wrench, Calendar, LogOut, Activity
 } from 'lucide-react';
 import dhowLogoImg from '../assets/dhow-logo.png';
 import {
@@ -9,8 +9,11 @@ import {
   exportDailyOccupancyReport,
   exportMisconductLog,
   exportMaintenanceLog,
-  exportVacatedLog
+  exportVacatedLog,
+  exportCampActivityReport
 } from '../utils/reportGenerators';
+import ActivityReportBlock from './ActivityReportBlock';
+import { buildActivityReport, todayIsoLocal } from '../utils/activityReport';
 import { toDay } from '../utils/billing';
 
 export default function ReportsTab({
@@ -47,6 +50,15 @@ export default function ReportsTab({
   const vacatedLabel = vacatedMonth === 'ALL' ? 'All months' : new Date(vacatedMonth + '-01T00:00:00Z').toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 
   const targetReportCamp = camps.find(c => c.id === reportCampId) || activeCamp || camps[0];
+
+  // Camp activity (check-ins, room/camp changes, RTD, leave, transfers, misconduct, maintenance) for a day, week or month
+  const [activityDate, setActivityDate] = useState(todayIsoLocal());
+  const [activityMode, setActivityMode] = useState('day');
+  const [activityCamp, setActivityCamp] = useState('ALL');
+  const makeActivity = (mode, campNo) => buildActivityReport({ mode, date: activityDate, campNo, camps, occupants, leaveLogs, rtdLogs, maintenanceLogs, misconductLogs });
+  const periodTab = { daily: 'day', weekly: 'week', monthly: 'month' }[selectedTemplateTab];
+  const attachedActivity = periodTab ? makeActivity(periodTab, periodTab === 'month' ? 'ALL' : (targetReportCamp?.campNo || 'ALL')) : null;
+  const standaloneActivity = selectedTemplateTab === 't9' ? makeActivity(activityMode, activityCamp) : null;
 
   const today = new Date();
   const todayFormatted = today.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: '2-digit' }).replace(/ /g, '/');
@@ -120,9 +132,41 @@ export default function ReportsTab({
             <LogOut className="w-4 h-4 text-orange-400" />
             <span>Camp Vacated Log</span>
           </button>
+
+          <button
+            onClick={() => setSelectedTemplateTab('t9')}
+            className={`px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap flex items-center gap-2 cursor-pointer transition-all ${
+              selectedTemplateTab === 't9' ? 'bg-slate-900 text-white shadow-sm' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+            }`}
+          >
+            <Activity className="w-4 h-4 text-pink-400" />
+            <span>Camp Activity Report</span>
+          </button>
         </div>
 
         <div className="flex items-center gap-2">
+          {(periodTab || selectedTemplateTab === 't9') && (
+            <input
+              type="date"
+              value={activityDate}
+              onChange={e => e.target.value && setActivityDate(e.target.value)}
+              title="Pick any date inside the day / week / month you want"
+              className="bg-slate-50 border border-slate-300 text-slate-900 font-bold text-xs rounded-xl px-3 py-2"
+            />
+          )}
+          {selectedTemplateTab === 't9' && (
+            <>
+              <select value={activityMode} onChange={e => setActivityMode(e.target.value)} className="bg-slate-50 border border-slate-300 text-slate-900 font-bold text-xs rounded-xl px-3 py-2">
+                <option value="day">Day</option>
+                <option value="week">Week (Mon-Sun)</option>
+                <option value="month">Month</option>
+              </select>
+              <select value={activityCamp} onChange={e => setActivityCamp(e.target.value)} className="bg-slate-50 border border-slate-300 text-slate-900 font-bold text-xs rounded-xl px-3 py-2">
+                <option value="ALL">All camps</option>
+                {camps.map(c => <option key={c.id} value={c.campNo}>{c.campNo}</option>)}
+              </select>
+            </>
+          )}
           {selectedTemplateTab === 't8' && (
             <>
               <select value={vacatedMonth} onChange={e => setVacatedMonth(e.target.value)} className="bg-slate-50 border border-slate-300 text-slate-900 font-bold text-xs rounded-xl px-3 py-2">
@@ -146,6 +190,7 @@ export default function ReportsTab({
             </select>
           )}
 
+          {selectedTemplateTab !== 't9' && (
           <button
             type="button"
             onClick={() => printFormattedElement('excel-print-area', 'Al-Dhow Official Report', selectedTemplateTab === 'daily' || selectedTemplateTab === 't8')}
@@ -153,11 +198,22 @@ export default function ReportsTab({
           >
             <Printer className="w-4 h-4" /> Print / Save PDF (1 Page Fit)
           </button>
+          )}
+
+          {(periodTab || selectedTemplateTab === 't9') && (
+            <button
+              type="button"
+              onClick={() => printFormattedElement(periodTab ? 'activity-print-area' : 'activity-print-area', 'Camp Activity Report', true, { fit: 'flow' })}
+              className="px-4 py-2 bg-slate-700 hover:bg-slate-600 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs"
+            >
+              <Printer className="w-4 h-4" /> Print Activity
+            </button>
+          )}
 
           {(selectedTemplateTab === 'daily' || selectedTemplateTab === 'weekly') && (
             <button
               type="button"
-              onClick={() => exportDailyOccupancyReport(targetReportCamp, occupants)}
+              onClick={() => exportDailyOccupancyReport(targetReportCamp, occupants, { activity: attachedActivity })}
               className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-xs cursor-pointer"
             >
               <Download className="w-4 h-4" /> Download Excel (.xlsx)
@@ -171,7 +227,8 @@ export default function ReportsTab({
                 inspectionType,
                 conductedAt,
                 approverName,
-                remarks: reportRemarks
+                remarks: reportRemarks,
+                activity: attachedActivity
               })}
               className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-xs cursor-pointer"
             >
@@ -199,6 +256,16 @@ export default function ReportsTab({
             </button>
           )}
 
+          {selectedTemplateTab === 't9' && (
+            <button
+              type="button"
+              onClick={() => exportCampActivityReport(standaloneActivity)}
+              className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-xs cursor-pointer"
+            >
+              <Download className="w-4 h-4" /> Download Excel (.xlsx)
+            </button>
+          )}
+
           {selectedTemplateTab === 't7' && (
             <button
               type="button"
@@ -212,6 +279,7 @@ export default function ReportsTab({
       </div>
 
       {/* COMPACT A4 PREVIEW CONTAINER */}
+      {selectedTemplateTab !== 't9' && (
       <div id="excel-print-area" className="bg-white border border-slate-300 shadow-lg mx-auto max-w-[950px] p-5 text-black font-sans text-xs">
         
         {/* 1. DAILY REPORT */}
@@ -605,6 +673,16 @@ export default function ReportsTab({
           </div>
         )}
       </div>
+      )}
+
+      {periodTab && attachedActivity && (
+        <div className="mt-4">
+          <ActivityReportBlock id="activity-print-area" report={attachedActivity} title="CAMP ACTIVITY - SAME PERIOD" />
+        </div>
+      )}
+      {selectedTemplateTab === 't9' && standaloneActivity && (
+        <ActivityReportBlock id="activity-print-area" report={standaloneActivity} />
+      )}
     </div>
   );
 }
