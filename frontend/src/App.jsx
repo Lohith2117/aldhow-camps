@@ -84,8 +84,11 @@ export default function App() {
 
   // Navigation
   const [activeTab, setActiveTab] = useState('map');
-  const [selectedCampId, setSelectedCampId] = useState(null);
-  const [selectedFloorNo, setSelectedFloorNo] = useState(1);
+  const readSaved = (key, fallback) => { try { const v = sessionStorage.getItem(key); return v === null ? fallback : v; } catch (e) { return fallback; } };
+  const [selectedCampId, setSelectedCampId] = useState(() => readSaved('dhow_selected_camp', null));
+  const [selectedFloorNo, setSelectedFloorNo] = useState(() => Number(readSaved('dhow_selected_floor', 1)) || 1);
+  useEffect(() => { try { if (selectedCampId) sessionStorage.setItem('dhow_selected_camp', selectedCampId); } catch (e) {} }, [selectedCampId]);
+  useEffect(() => { try { sessionStorage.setItem('dhow_selected_floor', String(selectedFloorNo)); } catch (e) {} }, [selectedFloorNo]);
 
   // Invoicing & Rate Card
   const [billingPeriod, setBillingPeriod] = useState('November 2026');
@@ -193,7 +196,8 @@ export default function App() {
         setUsers(data.users || []);
         setOccupants(data.occupants || []);
         setCamps(data.camps || []);
-        if (data.camps && data.camps.length > 0 && !selectedCampId) setSelectedCampId(data.camps[0].id);
+        // the sync runs from a timer, so decide from the latest selection (not the one captured at login)
+        if (data.camps && data.camps.length > 0) setSelectedCampId(prev => (prev && data.camps.some(c => c.id === prev) ? prev : data.camps[0].id));
         setCostCenters(data.costCenters || []);
         setLeaveLogs(data.leaveLogs || []);
         setRtdLogs(data.rtdLogs || []);
@@ -719,7 +723,7 @@ export default function App() {
       setIsSyncing(true);
       await apiFetch('employees', 'POST', { ...checkInForm, campNo: checkInForm.campId, materialsIssued: checkInForm.materials });
       setShowCheckInModal(false);
-      setReportPreviewModal({ type: 'issuance', occupant: { ...checkInForm, employeeStatus: 'On Job' }, arrivalType: checkInForm.arrivalType, docRef: checkInForm.docRef || '150-04', materials: checkInForm.materials });
+      setReportPreviewModal({ type: 'issuance', occupant: { ...checkInForm, campNo: checkInForm.campId, employeeStatus: 'On Job' }, arrivalType: checkInForm.arrivalType, docRef: checkInForm.docRef || '150-04', materials: checkInForm.materials });
       await syncCloudDatabase();
     } catch(err) { alert(err.message); } finally { setIsSyncing(false); }
   };

@@ -5,6 +5,7 @@ import {
   extendTableRows, shiftRowsDown, setPrintArea, setFormFooter, colLetter
 } from './formTemplates';
 export { setFormFooter };
+import { ACTIVITY_SECTIONS, SUMMARY_LINES } from './activityReport';
 
 // Helper: Trigger browser download from ExcelJS workbook
 async function downloadWorkbook(wb, filename) {
@@ -197,6 +198,7 @@ export async function exportCampOccupancySummary(camps, occupants, leaveLogs, rt
 
   if (extra > 0) setPrintArea(ws, `A1:J${48 + off}`);
   applyFooter(ws);
+  if (meta.activity) await addActivitySheet(wb, meta.activity);
   await saveFromTemplate(wb, buffer, `Camp Occupancy Summary Status - ${todayIso()}.xlsx`);
 }
 
@@ -231,6 +233,7 @@ export async function exportDailyOccupancyReport(activeCamp, occupants, meta = {
 
   applyHeaderRefDate(ws, '', todayIso());
   applyFooter(ws);
+  if (meta.activity) await addActivitySheet(wb, meta.activity);
   await saveFromTemplate(wb, buffer, `Daily Occupancy Report - ${activeCamp?.campNo || 'CAMP'} - ${todayIso()}.xlsx`);
 }
 
@@ -404,6 +407,75 @@ export async function exportMaintenanceLog(maintenanceRecords) {
       .replace(/Month:\s*\.+/, `Month: ${monthName}`);
   }
   await saveFromTemplate(wb, buffer, `Accommodation Maintenance Log - ${todayIso()}.xlsx`);
+}
+
+
+// ============================================================================
+// CAMP ACTIVITY (day / week / month): its own sheet, added to the Daily, Weekly and Monthly reports
+// and also downloadable on its own
+// ============================================================================
+async function addActivitySheet(wb, report) {
+  const ws = wb.addWorksheet('Camp Activity', {
+    pageSetup: { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 }
+  });
+  ws.columns = [10, 13, 13, 26, 22, 18, 16, 16, 28, 16].map(width => ({ width }));
+  const font = (bold = false, size = 10) => ({ name: 'Calibri', size, bold });
+  await addLogoToWorkbook(wb, ws, { col: 0.1, row: 0.1 }, { width: 90, height: 38 });
+  ws.mergeCells('C1:I1');
+  ws.getCell('C1').value = 'CAMP ACTIVITY REPORT';
+  ws.getCell('C1').font = font(true, 14);
+  ws.getCell('C1').alignment = { horizontal: 'center', vertical: 'middle' };
+  ws.getRow(1).height = 34;
+  ws.mergeCells('C2:I2');
+  ws.getCell('C2').value = `${report.label}  |  ${report.campLabel}`;
+  ws.getCell('C2').font = font(true, 11);
+  ws.getCell('C2').alignment = { horizontal: 'center' };
+
+  let r = 4;
+  const headRow = (labels, startCol = 1) => labels.forEach((h, i) => {
+    const c = ws.getCell(r, startCol + i);
+    c.value = h; c.font = font(true); c.fill = headerFill; c.border = thinBorder;
+    c.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+  });
+  const valueRow = (vals, startCol = 1, center = false) => vals.forEach((v, i) => {
+    const c = ws.getCell(r, startCol + i);
+    c.value = v === undefined || v === null ? '' : v; c.font = font(); c.border = thinBorder;
+    c.alignment = { vertical: 'middle', wrapText: true, horizontal: center ? 'center' : undefined };
+  });
+
+  headRow(['', 'Start', 'End', 'Total beds', 'Vacant at end'], 1); ws.getCell(r, 1).value = 'Beds';
+  r += 1;
+  valueRow(['Occupied', report.occupancy.opening, report.occupancy.closing, report.occupancy.capacity, report.occupancy.vacant], 1, true);
+  r += 2;
+  headRow(SUMMARY_LINES.map(([, l]) => l), 1);
+  ws.getRow(r).height = 30;
+  r += 1;
+  valueRow(SUMMARY_LINES.map(([k]) => report.counts[k]), 1, true);
+  r += 2;
+
+  const total = Object.values(report.counts).reduce((a, b) => a + b, 0);
+  if (total === 0) { ws.getCell(r, 1).value = 'No camp activity was recorded in this period.'; ws.getCell(r, 1).font = font(false, 10); }
+
+  ACTIVITY_SECTIONS.filter(s => report.sections[s.key].length > 0).forEach(s => {
+    ws.getCell(r, 1).value = `${s.title} - ${report.sections[s.key].length}`;
+    ws.getCell(r, 1).font = font(true, 11);
+    r += 1;
+    headRow(['Sl', ...s.cols.map(([h]) => h)], 1);
+    r += 1;
+    report.sections[s.key].forEach((row, i) => {
+      valueRow([i + 1, ...s.cols.map(([, get]) => get(row))], 1);
+      ws.getCell(r, 1).alignment = { horizontal: 'center', vertical: 'middle' };
+      r += 1;
+    });
+    r += 1;
+  });
+  return ws;
+}
+
+export async function exportCampActivityReport(report) {
+  const wb = new ExcelJS.Workbook();
+  await addActivitySheet(wb, report);
+  await downloadWorkbook(wb, `Camp Activity Report - ${report.label.replace(/[\/:*?"<>|]/g, '-')} - ${report.campLabel}.xlsx`);
 }
 
 // ============================================================================
