@@ -120,6 +120,8 @@ CREATE TABLE IF NOT EXISTS leave_logs (
     actual_return_date DATE,
     afr_log_no VARCHAR(80),
     remarks TEXT,
+    left_camp_date DATE,
+    stayed_in_camp BOOLEAN NOT NULL DEFAULT FALSE,
     status VARCHAR(30) DEFAULT 'Active Leave' CHECK (status IN ('Active Leave', 'Returned', 'Closed (RTD)')),
     created_by VARCHAR(150),
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
@@ -298,3 +300,13 @@ CREATE TABLE IF NOT EXISTS form_settings (
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 INSERT INTO form_settings (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
+
+-- App settings (master cost centre, default camp area for new camps)
+CREATE TABLE IF NOT EXISTS app_settings (
+    id INT PRIMARY KEY CHECK (id = 1),
+    master_cost_center VARCHAR(50) NOT NULL DEFAULT '1ACD000',
+    default_camp_area VARCHAR(150) NOT NULL DEFAULT '',
+    updated_by VARCHAR(150),
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+INSERT INTO app_settings (id) VALUES (1) ON CONFLICT (id) DO NOTHING;

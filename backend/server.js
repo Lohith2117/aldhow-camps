@@ -109,7 +109,7 @@ const assertCampAccess = (req, campNo) => {
 
 app.get('/api/bootstrap', async (req, res) => {
   try {
-    const [users, emps, camps, floors, flats, rooms, ccs, leaves, rtds, trs, acts, others, maint, misc, stays, ccHist, extraLines, rateRows, formRows] = await Promise.all([
+    const [users, emps, camps, floors, flats, rooms, ccs, leaves, rtds, trs, acts, others, maint, misc, stays, ccHist, extraLines, rateRows, formRows, appRows] = await Promise.all([
       pool.query('SELECT * FROM users'), pool.query('SELECT * FROM employees'), pool.query('SELECT * FROM camps'),
       pool.query('SELECT * FROM floors'), pool.query('SELECT * FROM flats'), pool.query('SELECT * FROM rooms'),
       pool.query('SELECT * FROM cost_centers'), pool.query('SELECT * FROM leave_logs'), pool.query('SELECT * FROM rtd_logs'),
@@ -117,7 +117,8 @@ app.get('/api/bootstrap', async (req, res) => {
       pool.query('SELECT * FROM billing_other_costs'), pool.query('SELECT * FROM maintenance_logs'), pool.query('SELECT * FROM misconduct_logs'),
       pool.query('SELECT * FROM stay_history ORDER BY start_date, id'), pool.query('SELECT * FROM cost_center_history ORDER BY end_date, id'), pool.query('SELECT * FROM extra_invoice_lines ORDER BY id'),
       pool.query('SELECT non_manual_kwd, manual_kwd FROM billing_rates WHERE id = 1').catch(() => ({ rows: [] })),
-      pool.query('SELECT issue_no, issue_date, form_no FROM form_settings WHERE id = 1').catch(() => ({ rows: [] }))
+      pool.query('SELECT issue_no, issue_date, form_no FROM form_settings WHERE id = 1').catch(() => ({ rows: [] })),
+      pool.query('SELECT master_cost_center, default_camp_area FROM app_settings WHERE id = 1').catch(() => ({ rows: [] }))
     ]);
 
     const isEditor = req.user.role === 'CAMP_EDITOR';
@@ -155,11 +156,12 @@ app.get('/api/bootstrap', async (req, res) => {
         leaveStartDate: e.leave_start_date, leaveEndDate: e.leave_end_date, leaveReturnDate: e.leave_return_date, rtdType: e.rtd_type, rtdDate: e.rtd_date, remarks: e.remarks
       })),
       camps: mappedCamps, costCenters: ccs.rows,
-      leaveLogs: leaves.rows.filter(filterScope).map(l => ({ id: l.id, employeeId: l.employee_id, employeeName: l.employee_name, campNo: l.camp_no, roomNo: l.room_no, leaveStartDate: l.leave_start_date, expectedEndDate: l.expected_end_date, actualReturnDate: l.actual_return_date, status: l.status, remarks: l.remarks, createdBy: l.created_by })),
+      leaveLogs: leaves.rows.filter(filterScope).map(l => ({ id: l.id, employeeId: l.employee_id, employeeName: l.employee_name, campNo: l.camp_no, roomNo: l.room_no, leaveStartDate: l.leave_start_date, expectedEndDate: l.expected_end_date, actualReturnDate: l.actual_return_date, status: l.status, remarks: l.remarks, createdBy: l.created_by, leftCampDate: l.left_camp_date || null, stayedInCamp: !!l.stayed_in_camp })),
       rtdLogs: rtds.rows.filter(filterScope).map(r => ({ id: r.id, employeeId: r.employee_id, employeeName: r.employee_name, rtdType: r.rtd_type, rtdDate: r.rtd_date, vacatedCampNo: r.vacated_camp_no, vacatedRoomNo: r.vacated_room_no, costCenter: r.cost_center, remarks: r.remarks, recordedBy: r.recorded_by })),
       transferRequests: trs.rows.map(t => ({ id: t.id, employeeId: t.employee_id, employeeName: t.employee_name, fromCostCenter: t.from_cost_center, fromDivision: t.from_division, toCostCenter: t.to_cost_center, toDivision: t.to_division, reason: t.reason, status: t.status, requestedBy: t.requested_by, requestedByRole: t.requested_by_role, reviewedBy: t.reviewed_by, reviewDate: t.review_date })),
       activityLogs: acts.rows.map(a => ({ id: a.id, actorName: a.actor_name, actorRole: a.actor_role, category: a.category, actionTitle: a.action_title, details: a.details, campNo: a.camp_no, timestamp: a.timestamp })),
       rates: rateRows.rows[0] ? { nonManual: Number(rateRows.rows[0].non_manual_kwd), manual: Number(rateRows.rows[0].manual_kwd) } : null,
+      appSettings: appRows.rows[0] ? { masterCostCenter: appRows.rows[0].master_cost_center, defaultCampArea: appRows.rows[0].default_camp_area } : null,
       formSettings: formRows.rows[0] ? { issueNo: formRows.rows[0].issue_no, issueDate: formRows.rows[0].issue_date, formNo: formRows.rows[0].form_no } : null,
       extraInvoiceLines: extraLines.rows.map(x => ({ id: x.id, billingPeriod: x.billing_period, costCenter: x.cost_center, category: x.category, description: x.description, quantity: Number(x.quantity), unitRateKwd: Number(x.unit_rate_kwd), createdBy: x.created_by })),
       otherCosts: others.rows.map(o => ({ id: o.id, billingPeriod: o.billing_period, costCenter: o.cost_center, otherCostKwd: o.other_cost_kwd, otherCostDescription: o.other_cost_description, updatedBy: o.updated_by })),
@@ -336,16 +338,30 @@ app.post('/api/employees/bulk', requireEditor, async (req, res) => {
 
 app.post('/api/employees/:id/leave', requireEditor, async (req, res) => {
   const { startDate, expectedEndDate, remarks } = req.body;
+  const stayedInCamp = req.body.stayedInCamp === true;
+  const leftCampDate = stayedInCamp ? null : (req.body.leftCampDate || null);
   if (!startDate || !expectedEndDate || new Date(expectedEndDate) < new Date(startDate)) return res.status(400).json({ error: 'Invalid dates' });
+  if (leftCampDate && new Date(leftCampDate) > new Date(expectedEndDate)) return res.status(400).json({ error: 'Departure date cannot be after the leave end date' });
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
     const empCheck = await client.query('SELECT employee_status, employee_name, camp_no, room_no FROM employees WHERE employee_id = $1 FOR UPDATE', [req.params.id]);
     if (empCheck.rowCount === 0) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'Not found' }); }
     if (empCheck.rows[0].employee_status === 'On Leave') { await client.query('ROLLBACK'); return res.status(400).json({ error: 'Already on leave' }); }
-    await client.query('UPDATE employees SET employee_status = $1, leave_start_date = $2, leave_end_date = $3 WHERE employee_id = $4', ['On Leave', startDate, expectedEndDate, req.params.id]);
-    await client.query(`INSERT INTO leave_logs (employee_id, employee_name, camp_no, room_no, leave_start_date, expected_end_date, remarks, created_by) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, [req.params.id, empCheck.rows[0].employee_name, empCheck.rows[0].camp_no, empCheck.rows[0].room_no, startDate, expectedEndDate, remarks, req.user.name]);
-    await logActivity(client, req, 'LEAVE', `Marked ${req.params.id} on leave`, remarks, empCheck.rows[0].camp_no);
+    const emp = empCheck.rows[0];
+    if (stayedInCamp) {
+      // Leave is on record but he stays in camp: status stays On Job, bed is occupied as normal, nothing to "return" from
+      await client.query(`INSERT INTO leave_logs (employee_id, employee_name, camp_no, room_no, leave_start_date, expected_end_date, actual_return_date, remarks, created_by, status, stayed_in_camp) VALUES ($1, $2, $3, $4, $5, $6, $6, $7, $8, 'Returned', TRUE)`, [req.params.id, emp.employee_name, emp.camp_no, emp.room_no, startDate, expectedEndDate, remarks, req.user.name]);
+      await logActivity(client, req, 'LEAVE', `Leave recorded for ${req.params.id} (stayed in camp)`, remarks, emp.camp_no);
+    } else {
+      await client.query('UPDATE employees SET employee_status = $1, leave_start_date = $2, leave_end_date = $3 WHERE employee_id = $4', ['On Leave', startDate, expectedEndDate, req.params.id]);
+      if (leftCampDate) {
+        await client.query(`INSERT INTO leave_logs (employee_id, employee_name, camp_no, room_no, leave_start_date, expected_end_date, remarks, created_by, left_camp_date) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`, [req.params.id, emp.employee_name, emp.camp_no, emp.room_no, startDate, expectedEndDate, remarks, req.user.name, leftCampDate]);
+      } else {
+        await client.query(`INSERT INTO leave_logs (employee_id, employee_name, camp_no, room_no, leave_start_date, expected_end_date, remarks, created_by) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, [req.params.id, emp.employee_name, emp.camp_no, emp.room_no, startDate, expectedEndDate, remarks, req.user.name]);
+      }
+      await logActivity(client, req, 'LEAVE', `Marked ${req.params.id} on leave`, remarks, emp.camp_no);
+    }
     await client.query('COMMIT');
     res.json({ success: true });
   } catch (err) { console.error(req.method, req.originalUrl, 'ERROR:', err.message); await client.query('ROLLBACK'); res.status(500).json({ error: 'Server error' }); } finally { client.release(); }
@@ -508,6 +524,21 @@ app.put('/api/billing/rates', async (req, res) => {
   } catch (err) { console.error(req.method, req.originalUrl, 'ERROR:', err.message); await client.query('ROLLBACK'); res.status(500).json({ error: 'Server error' }); } finally { client.release(); }
 });
 
+app.put('/api/app-settings', async (req, res) => {
+  if (req.user.role !== 'SUPER_ADMIN') return res.status(403).json({ error: 'Forbidden' });
+  const clean = (v, max) => String(v ?? '').trim().slice(0, max);
+  const masterCostCenter = clean(req.body.masterCostCenter, 50), defaultCampArea = clean(req.body.defaultCampArea, 150);
+  if (!masterCostCenter) return res.status(400).json({ error: 'Master cost centre is required' });
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query(`INSERT INTO app_settings (id, master_cost_center, default_camp_area, updated_by) VALUES (1, $1, $2, $3)
+      ON CONFLICT (id) DO UPDATE SET master_cost_center = EXCLUDED.master_cost_center, default_camp_area = EXCLUDED.default_camp_area, updated_by = EXCLUDED.updated_by, updated_at = CURRENT_TIMESTAMP`, [masterCostCenter, defaultCampArea, req.user.name]);
+    await logActivity(client, req, 'SETTINGS', 'Updated app settings', `Master cost centre ${masterCostCenter}`);
+    await client.query('COMMIT');
+    res.json({ success: true });
+  } catch (err) { console.error(req.method, req.originalUrl, 'ERROR:', err.message); await client.query('ROLLBACK'); res.status(500).json({ error: 'Server error' }); } finally { client.release(); }
+});
 app.put('/api/form-settings', async (req, res) => {
   if (req.user.role !== 'SUPER_ADMIN') return res.status(403).json({ error: 'Forbidden' });
   const clean = (v, max) => String(v ?? '').trim().slice(0, max);
@@ -656,14 +687,27 @@ app.post('/api/users', enforceSuperAdmin, async (req, res) => {
 
 app.patch('/api/users/:id', enforceSuperAdmin, async (req, res) => {
   const { role, status, permissions } = req.body;
+  const clean = (v, max) => (v === undefined || v === null ? null : String(v).trim().slice(0, max));
+  const name = clean(req.body.name, 150), email = clean(req.body.email, 150), staffId = clean(req.body.staffId, 50), title = clean(req.body.title, 100), campScope = clean(req.body.campScope, 50);
+  if (name !== null && !name) return res.status(400).json({ error: 'Name cannot be empty' });
+  if (email !== null && !/^\S+@\S+\.\S+$/.test(email)) return res.status(400).json({ error: 'Enter a valid email' });
+  if (staffId !== null && !staffId) return res.status(400).json({ error: 'Staff ID cannot be empty' });
+  if (String(req.params.id) === String(req.user.id) && ((status && status !== 'Active') || (role && role !== 'SUPER_ADMIN'))) return res.status(400).json({ error: 'You cannot deactivate or demote your own account' });
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    await client.query(`UPDATE users SET role = $1, status = $2, can_manage_users = $3, can_add_camps = $4, can_delete_camps = $5, can_edit_occupants = $6, can_approve_transfers = $7 WHERE id = $8`, [role, status, permissions?.canManageUsers, permissions?.canAddCamps, permissions?.canDeleteCamps, permissions?.canEditOccupants, permissions?.canApproveTransfers, req.params.id]);
-    await logActivity(client, req, 'USER_MGMT', `Updated User ID ${req.params.id}`);
+    // fields that are not sent keep their current value
+    await client.query(`UPDATE users SET role = $1, status = $2, can_manage_users = $3, can_add_camps = $4, can_delete_camps = $5, can_edit_occupants = $6, can_approve_transfers = $7,
+      name = COALESCE($9, name), email = COALESCE($10, email), staff_id = COALESCE($11, staff_id), title = COALESCE($12, title), camp_scope = COALESCE($13, camp_scope) WHERE id = $8`,
+      [role, status, permissions?.canManageUsers, permissions?.canAddCamps, permissions?.canDeleteCamps, permissions?.canEditOccupants, permissions?.canApproveTransfers, req.params.id, name, email, staffId, title, campScope]);
+    await logActivity(client, req, 'USER_MGMT', `Updated User ${name || req.params.id}`);
     await client.query('COMMIT');
     res.json({ success: true });
-  } catch (err) { console.error(req.method, req.originalUrl, 'ERROR:', err.message); await client.query('ROLLBACK'); res.status(500).json({ error: 'Database error' }); } finally { client.release(); }
+  } catch (err) {
+    console.error(req.method, req.originalUrl, 'ERROR:', err.message); await client.query('ROLLBACK');
+    if (err.code === '23505') return res.status(409).json({ error: 'That email or staff ID is already used by another user' });
+    res.status(500).json({ error: 'Database error' });
+  } finally { client.release(); }
 });
 
 app.post('/api/users/:id/reset-password', enforceSuperAdmin, async (req, res) => {

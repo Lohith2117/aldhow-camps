@@ -2,7 +2,7 @@ import ExcelJS from 'exceljs';
 import dhowLogoImg from '../assets/dhow-logo.png';
 import {
   TEMPLATES, loadTemplate, saveFromTemplate, applyFooter, applyHeaderRefDate, put, todayIso,
-  extendTableRows, shiftRowsDown, setPrintArea, setFormFooter, colLetter
+  extendTableRows, shiftRowsDown, setPrintArea, setFormFooter, colLetter, getFormFooter
 } from './formTemplates';
 export { setFormFooter };
 import { ACTIVITY_SECTIONS, SUMMARY_LINES } from './activityReport';
@@ -469,6 +469,19 @@ async function addActivitySheet(wb, report) {
     });
     r += 1;
   });
+  // sign-off block + issue footer
+  r += 1;
+  ['Prepared by', 'Checked by', 'Approved by'].forEach((t, i) => {
+    const col = 1 + i * 3;
+    ws.mergeCells(r, col, r, col + 2);
+    const h = ws.getCell(r, col); h.value = t; h.font = font(true); h.fill = headerFill; h.alignment = { horizontal: 'center' };
+    ws.mergeCells(r + 1, col, r + 3, col + 2);
+    const b = ws.getCell(r + 1, col); b.value = 'Name:\n\nSignature:\n\nDate:'; b.font = font(); b.alignment = { vertical: 'top', wrapText: true };
+    for (let rr = r; rr <= r + 3; rr++) for (let cc = col; cc <= col + 2; cc++) ws.getCell(rr, cc).border = thinBorder;
+  });
+  ws.getRow(r + 1).height = 18; ws.getRow(r + 2).height = 18; ws.getRow(r + 3).height = 18;
+  const f = getFormFooter();
+  ws.headerFooter = { oddFooter: `&L&8${String(f.issueNo + '/ ' + f.issueDate).replace(/&/g, '&&')}&C&8Page &P of &N` };
   return ws;
 }
 
@@ -568,6 +581,18 @@ export async function exportVacatedLog(rows, periodLabel = 'All months') {
       cell.font = { name: 'Calibri', size: 10 };
     });
   });
+  // sign-off block + issue footer
+  const sr = 3 + rows.length + 2;
+  ['Prepared by', 'Checked by', 'Approved by'].forEach((t, i) => {
+    const col = 1 + i * 4;
+    ws.mergeCells(sr, col, sr, col + 3);
+    const h = ws.getCell(sr, col); h.value = t; h.font = { name: 'Calibri', size: 10, bold: true }; h.fill = headerFill; h.alignment = { horizontal: 'center' };
+    ws.mergeCells(sr + 1, col, sr + 3, col + 3);
+    const b = ws.getCell(sr + 1, col); b.value = 'Name:\n\nSignature:\n\nDate:'; b.font = { name: 'Calibri', size: 10 }; b.alignment = { vertical: 'top', wrapText: true };
+    for (let rr = sr; rr <= sr + 3; rr++) for (let cc = col; cc <= col + 3; cc++) ws.getCell(rr, cc).border = thinBorder;
+  });
+  const vf = getFormFooter();
+  ws.headerFooter = { oddFooter: `&L&8${String(vf.issueNo + '/ ' + vf.issueDate).replace(/&/g, '&&')}&C&8Page &P of &N` };
   const todayStr = new Date().toISOString().split('T')[0];
   await downloadWorkbook(wb, `Camp Vacated Log - ${periodLabel} - ${todayStr}.xlsx`);
 }

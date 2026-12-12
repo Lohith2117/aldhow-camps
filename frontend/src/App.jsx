@@ -61,6 +61,8 @@ export default function App() {
   const [extraInvoiceLines, setExtraInvoiceLines] = useState([]);
   const [savedRates, setSavedRates] = useState({ nonManual: 120, manual: 45 });
   const ratesDirty = useRef(false);
+  const [appSettings, setAppSettings] = useState({ masterCostCenter: '1ACD000', defaultCampArea: '' });
+  const masterCostCenter = appSettings.masterCostCenter || '1ACD000';
   const [formSettings, setFormSettings] = useState({ issueNo: 'Issue 2.0', issueDate: '13-Apr-2025', formNo: 'MSP 150/ Form 04' });
   const [footerDraft, setFooterDraft] = useState(null);
   useEffect(() => { setFormFooter(formSettings); }, [formSettings]);
@@ -142,6 +144,8 @@ export default function App() {
 
   const [showAddUserModal, setShowAddUserModal] = useState(false);
   const [showResetPasswordModal, setShowResetPasswordModal] = useState(false);
+  const [editUserForm, setEditUserForm] = useState(null);
+  const [settingsDraft, setSettingsDraft] = useState(null);
   const [targetUserForReset, setTargetUserForReset] = useState(null);
   const [newPasswordValue, setNewPasswordValue] = useState('');
   const [confirmPasswordValue, setConfirmPasswordValue] = useState('');
@@ -166,7 +170,7 @@ export default function App() {
     targetCampId: '', targetFloorNo: '', targetFlatCode: '', targetRoomNo: '', transferDate: todayStr, docRef: 'REL-2026-01', reason: 'Project Site Reallocation'
   });
 
-  const [leaveForm, setLeaveForm] = useState({ startDate: todayStr, expectedEndDate: todayStr, afrLogNo: 'LOG-VAC', remarks: 'Annual Vacation' });
+  const [leaveForm, setLeaveForm] = useState({ startDate: todayStr, expectedEndDate: todayStr, afrLogNo: 'LOG-VAC', remarks: 'Annual Vacation', leftCampDate: '', stayedInCamp: false });
   const [returnJobForm, setReturnJobForm] = useState({ actualReturnDate: todayStr, remarks: 'Returned on schedule' });
   
   const [rtdForm, setRtdForm] = useState({ rtdType: 'Resigned', rtdDate: todayStr, afrExitRef: 'EXIT-RTD', reason: '' });
@@ -174,7 +178,7 @@ export default function App() {
   const [newCostCenterForm, setNewCostCenterForm] = useState({ code: '', name: '', division: 'IDS' });
 
   const [newCampForm, setNewCampForm] = useState({
-    campNo: 'CAMP-04', campArea: 'Ahmadi Sector 4', campDigit: '4', startingFloorNo: 1, campStartDate: todayStr, floorsCount: 3, roomsPerFlat: 3,
+    campNo: '', campArea: '', campDigit: '', startingFloorNo: 1, campStartDate: todayStr, floorsCount: 3, roomsPerFlat: 3,
     incharge1Name: '', incharge1Contact: '', incharge2Name: '', incharge2Contact: '',
     floorConfigs: [
       { floorNo: 1, flatsCount: 2, nonManualFlats: 1 },
@@ -206,6 +210,7 @@ export default function App() {
         setOtherCosts(data.otherCosts || []);
         setExtraInvoiceLines(data.extraInvoiceLines || []);
         if (data.formSettings) setFormSettings(data.formSettings);
+        if (data.appSettings) setAppSettings(data.appSettings);
         if (data.rates) {
           setSavedRates(data.rates);
           if (!ratesDirty.current) setRates(data.rates);
@@ -383,6 +388,13 @@ export default function App() {
 
     return { items, grandTotalKWD, totalNonManualKWD, totalManualKWD, totalOthersKWD };
   }, [occupants, costCenters, rates, otherCosts, billingPeriod, todayStr]);
+
+  const openAddCampModal = () => {
+    const used = camps.map(c => parseInt((String(c.campNo).match(/\d+/) || ['0'])[0], 10) || 0);
+    const next = (used.length ? Math.max(...used) : 0) + 1;
+    setNewCampForm(prev => ({ ...prev, campNo: `CAMP-${String(next).padStart(2, '0')}`, campArea: appSettings.defaultCampArea || '', campDigit: String(next) }));
+    setShowAddCampModal(true);
+  };
 
   const handleFloorsCountChange = (count) => {
     const val = Math.max(1, Math.min(20, parseInt(count, 10) || 1));
@@ -732,7 +744,7 @@ export default function App() {
     e.preventDefault();
     try {
       setIsSyncing(true);
-      await apiFetch(`employees/${showLeaveModal.employeeId}/leave`, 'POST', leaveForm);
+      await apiFetch(`employees/${showLeaveModal.employeeId}/leave`, 'POST', { ...leaveForm, leftCampDate: leaveForm.stayedInCamp ? null : (leaveForm.leftCampDate || null), stayedInCamp: !!leaveForm.stayedInCamp });
       setShowLeaveModal(null);
       setManageOccupantModal(null);
       await syncCloudDatabase();
@@ -851,6 +863,37 @@ export default function App() {
     } catch(err) { alert(err.message); } finally { setIsSyncing(false); }
   };
 
+  const handleSaveUserEdit = async (e) => {
+    e.preventDefault();
+    const f = editUserForm;
+    try {
+      setIsSyncing(true);
+      await apiFetch(`users/${f.id}`, 'PATCH', {
+        staffId: f.staffId, name: f.name, email: f.email, title: f.title, role: f.role, campScope: f.campScope, status: f.status,
+        permissions: {
+          canManageUsers: f.role === 'SUPER_ADMIN' || !!f.permissions?.canManageUsers,
+          canAddCamps: f.role === 'SUPER_ADMIN' || !!f.permissions?.canAddCamps,
+          canDeleteCamps: f.role === 'SUPER_ADMIN' || !!f.permissions?.canDeleteCamps,
+          canEditOccupants: f.role === 'AUDITOR' ? false : (f.permissions?.canEditOccupants !== false),
+          canApproveTransfers: f.role === 'SUPER_ADMIN' || f.role === 'AUDITOR' || !!f.permissions?.canApproveTransfers
+        }
+      });
+      setEditUserForm(null);
+      await syncCloudDatabase();
+    } catch (err) { alert(err.message); } finally { setIsSyncing(false); }
+  };
+
+  const handleSaveAppSettings = async (e) => {
+    e.preventDefault();
+    try {
+      setIsSyncing(true);
+      await apiFetch('app-settings', 'PUT', settingsDraft);
+      setAppSettings({ masterCostCenter: settingsDraft.masterCostCenter.trim(), defaultCampArea: settingsDraft.defaultCampArea.trim() });
+      setSettingsDraft(null);
+      await syncCloudDatabase();
+    } catch (err) { alert(err.message); } finally { setIsSyncing(false); }
+  };
+
   const handleExecutePasswordReset = async (e) => {
     e.preventDefault();
     if (newPasswordValue !== confirmPasswordValue) { alert('Passwords do not match.'); return; }
@@ -904,7 +947,7 @@ export default function App() {
               Camp Management System
             </h1>
             <p className="text-xs text-slate-500 font-medium mt-0.5">
-              Dhow Engineering • Cost Center 1ACD000
+              Dhow Engineering • Cost Center {masterCostCenter}
             </p>
           </div>
 
@@ -1014,7 +1057,7 @@ export default function App() {
                   Camp Management System
                 </h1>
                 <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-md bg-indigo-950/90 text-indigo-300 border border-indigo-700/60">
-                  Cost Center: 1ACD000
+                  Cost Center: {masterCostCenter}
                 </span>
               </div>
               <p className="text-xs text-slate-400 mt-0.5">
@@ -1091,7 +1134,7 @@ export default function App() {
 
             {canAddCamps && (
               <button
-                onClick={() => setShowAddCampModal(true)}
+                onClick={openAddCampModal}
                 className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold px-3.5 py-2 rounded-xl shadow-md flex items-center gap-1.5 cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
@@ -1384,7 +1427,7 @@ export default function App() {
                   )}
                   {canAddCamps && (
                     <button
-                      onClick={() => setShowAddCampModal(true)}
+                      onClick={openAddCampModal}
                       className="px-3.5 py-2.5 rounded-xl border-2 border-dashed border-emerald-400 text-emerald-700 hover:bg-emerald-50 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                     >
                       <Plus className="w-4 h-4" />
@@ -1808,6 +1851,7 @@ export default function App() {
         {/* TAB 3: INVOICING */}
         {activeTab === 'invoicing' && (
           <InvoicingTab
+            masterCostCenter={masterCostCenter}
             billingPeriod={billingPeriod}
             setBillingPeriod={setBillingPeriod}
             rates={rates}
@@ -1901,6 +1945,32 @@ export default function App() {
               </button>
             </div>
 
+            <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs text-xs">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">System Settings</h3>
+                  <p className="text-slate-500 mt-0.5">Master cost centre: <strong className="font-mono text-slate-800">{masterCostCenter}</strong> &nbsp;•&nbsp; Default area for new camps: <strong className="text-slate-800">{appSettings.defaultCampArea || 'not set'}</strong></p>
+                </div>
+                {isSuperAdmin && !settingsDraft && (
+                  <button onClick={() => setSettingsDraft({ masterCostCenter, defaultCampArea: appSettings.defaultCampArea || '' })} className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 rounded-lg font-semibold cursor-pointer">Edit</button>
+                )}
+              </div>
+              {settingsDraft && (
+                <form onSubmit={handleSaveAppSettings} className="mt-3 grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+                  <label className="block"><span className="font-semibold text-slate-600">Master cost centre (credited on invoices)</span>
+                    <input required value={settingsDraft.masterCostCenter} onChange={e => setSettingsDraft({ ...settingsDraft, masterCostCenter: e.target.value })} className="w-full border rounded-lg px-2 py-1.5 mt-1" />
+                  </label>
+                  <label className="block"><span className="font-semibold text-slate-600">Default camp area (pre-filled for new camps)</span>
+                    <input value={settingsDraft.defaultCampArea} onChange={e => setSettingsDraft({ ...settingsDraft, defaultCampArea: e.target.value })} className="w-full border rounded-lg px-2 py-1.5 mt-1" />
+                  </label>
+                  <div className="flex gap-2">
+                    <button type="submit" className="px-3 py-2 bg-cyan-600 hover:bg-cyan-500 text-white rounded-lg font-bold cursor-pointer">Save</button>
+                    <button type="button" onClick={() => setSettingsDraft(null)} className="px-3 py-2 border rounded-lg font-semibold cursor-pointer">Cancel</button>
+                  </div>
+                </form>
+              )}
+            </div>
+
             <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs">
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs whitespace-nowrap">
@@ -1933,6 +2003,13 @@ export default function App() {
                           </span>
                         </td>
                         <td className="py-3.5 px-4 text-right">
+                          <button
+                            onClick={() => setEditUserForm({ id: u.id, staffId: u.staffId, name: u.name, email: u.email, title: u.title || '', role: u.role, campScope: u.campScope || 'ALL', status: u.status || 'Active', permissions: u.permissions || {} })}
+                            className="mr-1.5 px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                            Edit
+                          </button>
                           <button
                             onClick={() => { setTargetUserForReset(u); setShowResetPasswordModal(true); }}
                             className="px-2.5 py-1.5 bg-cyan-50 hover:bg-cyan-100 text-cyan-700 rounded-lg text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
@@ -3016,7 +3093,7 @@ export default function App() {
                 <DhowLogo className="h-9 w-auto" />
                 <div className="text-center">
                   <h2 className="text-sm font-black tracking-wider uppercase">PROJECT ACCOMMODATION RECHARGE INVOICE</h2>
-                  <p className="text-[11px] text-slate-600 font-semibold">Master Cost Center: 1ACD000 • Billing Period: {billingPeriod}</p>
+                  <p className="text-[11px] text-slate-600 font-semibold">Master Cost Center: {masterCostCenter} • Billing Period: {billingPeriod}</p>
                 </div>
                 <div className="text-right font-mono text-[11px]">
                   <div><strong>Inv No:</strong> INV-{selectedInvoiceModal.costCenter}</div>
@@ -3204,7 +3281,7 @@ export default function App() {
                   <DhowLogo className="h-9 w-auto" />
                   <div className="text-center">
                     <h2 className="text-sm font-black tracking-wider uppercase">{extraInvoiceCategory.toUpperCase()} RECHARGE INVOICE</h2>
-                    <p className="text-[11px] text-slate-600 font-semibold">Master Cost Center: 1ACD000 • Billing Period: {billingPeriod}</p>
+                    <p className="text-[11px] text-slate-600 font-semibold">Master Cost Center: {masterCostCenter} • Billing Period: {billingPeriod}</p>
                   </div>
                   <div className="text-right font-mono text-[11px]">
                     <div><strong>Inv No:</strong> {invNo}</div>
@@ -4045,7 +4122,7 @@ export default function App() {
                 </>
               )}
               {manageOccupantModal.employeeStatus !== 'On Leave' && !manageOccupantModal.employeeStatus.startsWith('RTD') && (
-                <button onClick={() => setShowLeaveModal(manageOccupantModal)} className="p-2.5 bg-amber-500 text-white rounded-xl font-bold cursor-pointer">
+                <button onClick={() => { setLeaveForm(f => ({ ...f, leftCampDate: '', stayedInCamp: false })); setShowLeaveModal(manageOccupantModal); }} className="p-2.5 bg-amber-500 text-white rounded-xl font-bold cursor-pointer">
                   Mark On Leave
                 </button>
               )}
@@ -4079,6 +4156,17 @@ export default function App() {
               <label className="block font-semibold text-slate-600 mb-1">Leave End Date (expected return)</label>
               <input type="date" required value={leaveForm.expectedEndDate} onChange={e => setLeaveForm({ ...leaveForm, expectedEndDate: e.target.value })} className="w-full border rounded-lg p-2" />
             </div>
+            <label className="flex items-start gap-2 bg-slate-50 border border-slate-200 rounded-lg p-2.5 cursor-pointer">
+              <input type="checkbox" checked={!!leaveForm.stayedInCamp} onChange={e => setLeaveForm({ ...leaveForm, stayedInCamp: e.target.checked, leftCampDate: e.target.checked ? '' : leaveForm.leftCampDate })} className="mt-0.5" />
+              <span><strong className="text-slate-700">Stayed in camp during the leave</strong><br /><span className="text-slate-500">Leave is recorded, but he keeps living in his bed and stays "On Job". Nothing to return from.</span></span>
+            </label>
+            {!leaveForm.stayedInCamp && (
+              <div>
+                <label className="block font-semibold text-slate-600 mb-1">Date he left the camp <span className="font-normal text-slate-400">(optional, if different from the leave start)</span></label>
+                <input type="date" value={leaveForm.leftCampDate || ''} max={leaveForm.expectedEndDate} onChange={e => setLeaveForm({ ...leaveForm, leftCampDate: e.target.value })} className="w-full border rounded-lg p-2" />
+                <div className="text-[11px] text-slate-500 mt-1">Example: leave starts 15 Dec but he left the camp on 13 Dec. The bed stays reserved for him and billing continues.</div>
+              </div>
+            )}
             <div className="flex justify-end gap-2">
               <button type="button" onClick={() => setShowLeaveModal(null)} className="px-4 py-2 bg-slate-100 rounded-lg">Cancel</button>
               <button type="submit" className="px-4 py-2 bg-amber-500 text-white rounded-lg font-bold">Confirm Leave</button>
@@ -4146,6 +4234,45 @@ export default function App() {
             <div className="flex justify-end gap-2">
               <button type="button" onClick={() => setShowTransferRequestModal(null)} className="px-4 py-2 bg-slate-100 rounded-lg">Cancel</button>
               <button type="submit" className="px-4 py-2 bg-cyan-600 text-white rounded-lg font-bold">Submit</button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {editUserForm && (
+        <div className="fixed inset-0 bg-slate-900/60 z-50 flex items-center justify-center p-4">
+          <form onSubmit={handleSaveUserEdit} className="bg-white border rounded-2xl max-w-lg w-full p-6 space-y-3.5 shadow-2xl text-xs">
+            <h3 className="text-base font-bold">Edit User Account</h3>
+            <div className="grid grid-cols-2 gap-3">
+              <label className="block"><span className="font-semibold text-slate-600">Staff ID</span>
+                <input type="text" required value={editUserForm.staffId} onChange={e => setEditUserForm({ ...editUserForm, staffId: e.target.value })} className="w-full border rounded-xl px-3 py-2 mt-1" /></label>
+              <label className="block"><span className="font-semibold text-slate-600">Full Name</span>
+                <input type="text" required value={editUserForm.name} onChange={e => setEditUserForm({ ...editUserForm, name: e.target.value })} className="w-full border rounded-xl px-3 py-2 mt-1" /></label>
+              <label className="block"><span className="font-semibold text-slate-600">Email</span>
+                <input type="email" required value={editUserForm.email} onChange={e => setEditUserForm({ ...editUserForm, email: e.target.value })} className="w-full border rounded-xl px-3 py-2 mt-1" /></label>
+              <label className="block"><span className="font-semibold text-slate-600">Job title</span>
+                <input type="text" value={editUserForm.title} onChange={e => setEditUserForm({ ...editUserForm, title: e.target.value })} className="w-full border rounded-xl px-3 py-2 mt-1" /></label>
+              <label className="block"><span className="font-semibold text-slate-600">Role</span>
+                <select value={editUserForm.role} onChange={e => setEditUserForm({ ...editUserForm, role: e.target.value })} className="w-full border rounded-xl px-3 py-2 mt-1 font-bold">
+                  <option value="CAMP_EDITOR">Camp Editor</option>
+                  <option value="AUDITOR">Auditor</option>
+                  <option value="SUPER_ADMIN">Super Admin</option>
+                </select></label>
+              <label className="block"><span className="font-semibold text-slate-600">Camp scope</span>
+                <select value={editUserForm.campScope} onChange={e => setEditUserForm({ ...editUserForm, campScope: e.target.value })} className="w-full border rounded-xl px-3 py-2 mt-1 font-bold">
+                  <option value="ALL">ALL</option>
+                  {camps.map(c => <option key={c.id} value={c.campNo}>{c.campNo}</option>)}
+                </select></label>
+              <label className="block"><span className="font-semibold text-slate-600">Status</span>
+                <select value={editUserForm.status} onChange={e => setEditUserForm({ ...editUserForm, status: e.target.value })} className="w-full border rounded-xl px-3 py-2 mt-1 font-bold">
+                  <option value="Active">Active</option>
+                  <option value="Suspended">Suspended</option>
+                </select></label>
+            </div>
+            <div className="text-[11px] text-slate-500">Password is changed with "Reset Password". Your own account cannot be suspended or demoted here.</div>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setEditUserForm(null)} className="px-4 py-2 bg-slate-100 rounded-xl">Cancel</button>
+              <button type="submit" className="px-5 py-2 bg-cyan-600 text-white rounded-xl font-bold">Save changes</button>
             </div>
           </form>
         </div>
