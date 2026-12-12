@@ -85,13 +85,20 @@ export function buildActivityReport({ mode, date, campNo = 'ALL', camps = [], oc
     .filter(r => inRange(iso10(r.rtdDate), from, to) && wanted(r.vacatedCampNo))
     .map(r => ({ date: iso10(r.rtdDate), ...person(empOf(r.employeeId)), employeeId: r.employeeId, employeeName: r.employeeName, costCenter: r.costCenter || empOf(r.employeeId)?.costCenter || '', fromCamp: r.vacatedCampNo, fromRoom: r.vacatedRoomNo, type: exitLabel(r.rtdType), note: r.remarks || '', by: r.recordedBy || '' }));
 
-  const leaves = leaveLogs
-    .filter(l => inRange(iso10(l.leaveStartDate), from, to) && wanted(l.campNo))
-    .map(l => ({ date: iso10(l.leaveStartDate), ...person(empOf(l.employeeId)), employeeId: l.employeeId, employeeName: l.employeeName, fromCamp: l.campNo, fromRoom: l.roomNo, expectedReturn: iso10(l.expectedEndDate), note: l.remarks || '' }));
+  // Leave where he left the camp: dated by the day he physically left (falls back to the leave start date)
+  const awayLogs = leaveLogs.filter(l => !l.stayedInCamp);
+  const leaves = awayLogs
+    .filter(l => inRange(iso10(l.leftCampDate) || iso10(l.leaveStartDate), from, to) && wanted(l.campNo))
+    .map(l => ({ date: iso10(l.leftCampDate) || iso10(l.leaveStartDate), ...person(empOf(l.employeeId)), employeeId: l.employeeId, employeeName: l.employeeName, fromCamp: l.campNo, fromRoom: l.roomNo, leaveStart: iso10(l.leaveStartDate), expectedReturn: iso10(l.expectedEndDate), note: l.remarks || '' }));
 
-  const returns = leaveLogs
+  const returns = awayLogs
     .filter(l => inRange(iso10(l.actualReturnDate), from, to) && wanted(l.campNo))
     .map(l => ({ date: iso10(l.actualReturnDate), ...person(empOf(l.employeeId)), employeeId: l.employeeId, employeeName: l.employeeName, fromCamp: l.campNo, fromRoom: l.roomNo, leaveStart: iso10(l.leaveStartDate), note: l.remarks || '' }));
+
+  // Leave applied but he stayed in camp: still present, listed on its own
+  const stayedLeaves = leaveLogs
+    .filter(l => l.stayedInCamp && inRange(iso10(l.leaveStartDate), from, to) && wanted(l.campNo))
+    .map(l => ({ date: iso10(l.leaveStartDate), ...person(empOf(l.employeeId)), employeeId: l.employeeId, employeeName: l.employeeName, fromCamp: l.campNo, fromRoom: l.roomNo, leaveEnd: iso10(l.expectedEndDate), note: l.remarks || '' }));
 
   const transfers = [];
   occupants.forEach(occ => {
@@ -140,7 +147,7 @@ export function buildActivityReport({ mode, date, campNo = 'ALL', camps = [], oc
   const byDate = (a, b) => a.date.localeCompare(b.date) || String(a.employeeId).localeCompare(String(b.employeeId));
   const sections = {
     checkIns: checkIns.sort(byDate), roomChanges: roomChanges.sort(byDate), campChanges: campChanges.sort(byDate), exits: exits.sort(byDate),
-    leaves: leaves.sort(byDate), returns: returns.sort(byDate), transfers: transfers.sort(byDate), misconduct: misconduct.sort(byDate), maintenance: maintenance.sort(byDate)
+    leaves: leaves.sort(byDate), stayedLeaves: stayedLeaves.sort(byDate), returns: returns.sort(byDate), transfers: transfers.sort(byDate), misconduct: misconduct.sort(byDate), maintenance: maintenance.sort(byDate)
   };
   const counts = Object.fromEntries(Object.entries(sections).map(([k, v]) => [k, v.length]));
   return { mode, from, to, label, campNo: campNo || 'ALL', campLabel: campNo && campNo !== 'ALL' ? campNo : 'All camps', occupancy, counts, sections };
@@ -152,7 +159,8 @@ export const ACTIVITY_SECTIONS = [
   { key: 'roomChanges', title: 'Room changes inside the camp (displacement)', cols: [['Date', r => r.date], ['Emp ID', r => r.employeeId], ['Name', r => r.employeeName], ['Camp', r => r.toCamp], ['From Room', r => r.fromRoom], ['To Room', r => r.toRoom], ['Reason', r => r.note]] },
   { key: 'campChanges', title: 'Camp changes (moved between camps)', cols: [['Date', r => r.date], ['Emp ID', r => r.employeeId], ['Name', r => r.employeeName], ['From', r => `${r.fromCamp} / ${r.fromRoom}`], ['To', r => `${r.toCamp} / ${r.toRoom}`], ['Reason', r => r.note]] },
   { key: 'exits', title: 'RTD and camp exits', cols: [['Date', r => r.date], ['Emp ID', r => r.employeeId], ['Name', r => r.employeeName], ['Cost Center', r => r.costCenter], ['Camp', r => r.fromCamp], ['Room', r => r.fromRoom], ['Exit Type', r => r.type], ['Remarks', r => r.note], ['Recorded By', r => r.by]] },
-  { key: 'leaves', title: 'Employees who went on leave', cols: [['Leave Start', r => r.date], ['Emp ID', r => r.employeeId], ['Name', r => r.employeeName], ['Camp', r => r.fromCamp], ['Room', r => r.fromRoom], ['Expected Return', r => r.expectedReturn], ['Remarks', r => r.note]] },
+  { key: 'leaves', title: 'Employees who left the camp on leave', cols: [['Left Camp On', r => r.date], ['Emp ID', r => r.employeeId], ['Name', r => r.employeeName], ['Camp', r => r.fromCamp], ['Room', r => r.fromRoom], ['Leave Start', r => r.leaveStart], ['Expected Return', r => r.expectedReturn], ['Remarks', r => r.note]] },
+  { key: 'stayedLeaves', title: 'Leave taken but stayed in camp (present in bed)', cols: [['Leave Start', r => r.date], ['Emp ID', r => r.employeeId], ['Name', r => r.employeeName], ['Camp', r => r.fromCamp], ['Room', r => r.fromRoom], ['Leave End', r => r.leaveEnd], ['Remarks', r => r.note]] },
   { key: 'returns', title: 'Employees who returned from leave', cols: [['Return Date', r => r.date], ['Emp ID', r => r.employeeId], ['Name', r => r.employeeName], ['Camp', r => r.fromCamp], ['Room', r => r.fromRoom], ['Leave Started', r => r.leaveStart], ['Remarks', r => r.note]] },
   { key: 'transfers', title: 'Cost-centre transfers', cols: [['Date', r => r.date], ['Emp ID', r => r.employeeId], ['Name', r => r.employeeName], ['Camp', r => r.camp], ['From Cost Center', r => r.fromCostCenter], ['To Cost Center', r => r.toCostCenter], ['Reason', r => r.note]] },
   { key: 'misconduct', title: 'Misconduct reports', cols: [['Date', r => r.date], ['Emp ID', r => r.employeeId], ['Name', r => r.employeeName], ['Camp', r => r.camp], ['Violation', r => r.type], ['Remarks', r => r.note]] },
@@ -161,5 +169,5 @@ export const ACTIVITY_SECTIONS = [
 
 export const SUMMARY_LINES = [
   ['checkIns', 'Check-ins'], ['roomChanges', 'Room changes'], ['campChanges', 'Camp changes'], ['exits', 'RTD / camp exits'],
-  ['leaves', 'Went on leave'], ['returns', 'Returned from leave'], ['transfers', 'Cost-centre transfers'], ['misconduct', 'Misconduct reports'], ['maintenance', 'Maintenance orders']
+  ['leaves', 'Left on leave'], ['stayedLeaves', 'Leave, stayed in camp'], ['returns', 'Returned from leave'], ['transfers', 'Cost-centre transfers'], ['misconduct', 'Misconduct reports'], ['maintenance', 'Maintenance orders']
 ];

@@ -1,11 +1,13 @@
 import React from 'react';
 import dhowLogoImg from '../assets/dhow-logo.png';
 import { ACTIVITY_SECTIONS, SUMMARY_LINES } from '../utils/activityReport';
+import { getFormFooter } from '../utils/formTemplates';
 
 // Everything that happened in the camp(s) during the chosen day / week / month.
 export default function ActivityReportBlock({ report, id, title = 'CAMP ACTIVITY REPORT' }) {
   if (!report) return null;
   const total = Object.values(report.counts).reduce((a, b) => a + b, 0);
+  const footer = getFormFooter();
   const cell = 'border border-black px-1 py-0.5';
   const head = `${cell} bg-slate-100 font-bold text-center`;
   return (
@@ -68,6 +70,30 @@ export default function ActivityReportBlock({ report, id, title = 'CAMP ACTIVITY
           </table>
         </div>
       ))}
+
+      <div style={{ breakInside: 'avoid' }} className="pt-3">
+        <table className="w-full border-collapse text-[10px]">
+          <tbody>
+            <tr className="text-center">
+              {['Prepared by', 'Checked by', 'Approved by'].map(t => <td key={t} className={head}>{t}</td>)}
+            </tr>
+            <tr>
+              {['Prepared by', 'Checked by', 'Approved by'].map(t => (
+                <td key={t} className={cell} style={{ height: 56, verticalAlign: 'top' }}>
+                  <div>Name:</div>
+                  <div style={{ marginTop: 14 }}>Signature:</div>
+                  <div style={{ marginTop: 4 }}>Date:</div>
+                </td>
+              ))}
+            </tr>
+          </tbody>
+        </table>
+        <div className="flex justify-between items-center pt-2 text-[10px]">
+          <span>{footer.issueNo}/ {footer.issueDate}</span>
+          <span>Page 1 of 1</span>
+          <span></span>
+        </div>
+      </div>
     </div>
   );
 }
