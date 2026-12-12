@@ -241,6 +241,18 @@ export default function App() {
     };
   }, [currentUser]);
 
+  const [captcha, setCaptcha] = useState({ token: '', image: '' });
+  const [captchaInput, setCaptchaInput] = useState('');
+  const loadCaptcha = async () => {
+    setCaptchaInput('');
+    try {
+      const r = await fetch('/api/auth/captcha');
+      const d = await r.json();
+      setCaptcha({ token: d.token, image: d.image });
+    } catch (err) { setCaptcha({ token: '', image: '' }); }
+  };
+  useEffect(() => { if (!currentUser) loadCaptcha(); }, [currentUser]);
+
   const handleLogin = async (e) => {
     e.preventDefault();
     setLoginError('');
@@ -249,10 +261,10 @@ export default function App() {
       const response = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ login: loginEmail.trim(), password: loginPassword })
+        body: JSON.stringify({ login: loginEmail.trim(), password: loginPassword, captchaToken: captcha.token, captchaAnswer: captchaInput.trim() })
       });
       const data = await response.json();
-      if (!response.ok) throw new Error(data.error || 'Login failed');
+      if (!response.ok) { loadCaptcha(); throw new Error(data.error || 'Login failed'); }
       sessionStorage.setItem('dhow_session', JSON.stringify(data));
       setCurrentUser(data.user);
     } catch (err) {
@@ -991,6 +1003,24 @@ export default function App() {
                     {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
                 </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">Type the characters you see</label>
+                <div className="flex items-center gap-2">
+                  {captcha.image ? <img src={captcha.image} alt="captcha" width="170" height="56" className="rounded-lg border border-slate-300 select-none" draggable="false" /> : <div className="w-[170px] h-[56px] rounded-lg border border-slate-300 bg-slate-100 text-[11px] text-slate-500 flex items-center justify-center">Loading…</div>}
+                  <button type="button" onClick={loadCaptcha} title="Show a new picture" className="text-xs font-semibold text-cyan-700 hover:underline cursor-pointer">New picture</button>
+                </div>
+                <input
+                  type="text"
+                  required
+                  autoComplete="off"
+                  maxLength={8}
+                  value={captchaInput}
+                  onChange={(e) => setCaptchaInput(e.target.value)}
+                  placeholder="e.g. K7M2P"
+                  className="mt-2 w-full border border-slate-300 rounded-lg py-2.5 px-3.5 text-sm text-slate-900 uppercase tracking-widest focus:ring-2 focus:ring-cyan-600 focus:outline-none"
+                />
               </div>
 
               <div className="flex items-center justify-between pt-1">
