@@ -1,5 +1,11 @@
 import ExcelJS from 'exceljs';
 import dhowLogoImg from '../assets/dhow-logo.png';
+import {
+  TEMPLATES, loadTemplate, saveFromTemplate, applyFooter, applyHeaderRefDate, put, todayIso,
+  extendTableRows, shiftRowsDown, setPrintArea, setFormFooter, colLetter
+} from './formTemplates';
+export { setFormFooter };
+import { ACTIVITY_SECTIONS, SUMMARY_LINES } from './activityReport';
 
 // Helper: Trigger browser download from ExcelJS workbook
 async function downloadWorkbook(wb, filename) {
@@ -148,781 +154,330 @@ export function printFormattedElement(elementId, docTitle = 'Al-Dhow Official Re
   waitForAssets();
 }
 // ============================================================================
-// 1. CAMP OCCUPANCY SUMMARY STATUS (Matches Template 1 Layout)
+// REPORTS BELOW ARE FILLED INTO THE TEAM'S OFFICIAL EXCEL FORMS (see formTemplates.js)
+// ============================================================================
+
+// ============================================================================
+// 1. CAMP OCCUPANCY SUMMARY STATUS (Form 05)
 // ============================================================================
 export async function exportCampOccupancySummary(camps, occupants, leaveLogs, rtdLogs, meta = {}) {
-  const wb = new ExcelJS.Workbook();
-  const ws = wb.addWorksheet('Sheet1', {
-    pageSetup: { paperSize: 9, orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 1 }
-  });
+  const { wb, ws, buffer } = await loadTemplate(TEMPLATES.summary);
+  const FIRST = 5, TEMPLATE_ROWS = 33, LAST_COL = 10;
+  const rows = camps.length;
+  const extra = Math.max(0, rows - TEMPLATE_ROWS);
+  if (extra > 0) shiftRowsDown(ws, FIRST + TEMPLATE_ROWS, 47, extra, LAST_COL);
+  extendTableRows(ws, FIRST + TEMPLATE_ROWS - 1, extra, LAST_COL);
+  const off = extra;
 
   const today = new Date();
-  const todayFormatted = today.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: '2-digit' }).replace(/ /g, '/');
-  const yesterday = new Date(today);
-  yesterday.setDate(today.getDate() - 1);
-  const yesterdayFormatted = yesterday.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: '2-digit' }).replace(/ /g, '-');
+  const todayCell = new Date(Date.UTC(today.getFullYear(), today.getMonth(), today.getDate()));
+  put(ws, 'H2', todayCell);
 
-  ws.columns = [
-    { width: 3 },  // A
-    { width: 8 },  // B: Sr. No.
-    { width: 28 }, // C: Accommodation No.
-    { width: 18 }, // D: Total Capacity
-    { width: 22 }, // E: Total Bed Space Occupied
-    { width: 13 }, // F: Vacation
-    { width: 13 }, // G: RTD
-    { width: 16 }, // H: Remarks Pt 1
-    { width: 16 }  // I: Remarks Pt 2
-  ];
-
-  await addLogoToWorkbook(wb, ws, { col: 1.1, row: 0.2 }, { width: 95, height: 42 });
-
-  ws.mergeCells('C1:H1');
-  const titleCell = ws.getCell('C1');
-  titleCell.value = 'CAMP OCCUPANCY SUMMARY STATUS';
-  titleCell.font = { name: 'Calibri', size: 14, bold: true };
-  titleCell.alignment = { horizontal: 'center', vertical: 'middle' };
-  ws.getRow(1).height = 36;
-
-  ws.getCell('G2').value = 'Date:';
-  ws.getCell('G2').font = { name: 'Calibri', size: 11, bold: true };
-  ws.getCell('G2').alignment = { horizontal: 'right', vertical: 'middle' };
-
-  ws.mergeCells('H2:I2');
-  ws.getCell('H2').value = meta.date || todayFormatted;
-  ws.getCell('H2').font = { name: 'Calibri', size: 11, bold: true };
-  ws.getCell('H2').alignment = { horizontal: 'center', vertical: 'middle' };
-  ws.getCell('H2').border = thinBorder;
-  ws.getCell('I2').border = thinBorder;
-
-  ws.getRow(4).height = 32;
-  ws.mergeCells('H4:I4');
-  const headers = [
-    { cell: 'B4', text: 'Sr. No.' },
-    { cell: 'C4', text: 'Accommodation No.' },
-    { cell: 'D4', text: 'Total Capacity\n[No. of Beds]' },
-    { cell: 'E4', text: `Total Bed Space\nOccupied as on ${yesterdayFormatted}` },
-    { cell: 'F4', text: 'Vacation' },
-    { cell: 'G4', text: 'RTD' },
-    { cell: 'H4', text: 'Remarks' }
-  ];
-
-  headers.forEach(h => {
-    const c = ws.getCell(h.cell);
-    c.value = h.text;
-    c.font = { name: 'Calibri', size: 10, bold: true };
-    c.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
-    c.fill = headerFill;
-  });
-  ['B4', 'C4', 'D4', 'E4', 'F4', 'G4', 'H4', 'I4'].forEach(ref => {
-    ws.getCell(ref).border = thinBorder;
+  camps.forEach((camp, i) => {
+    const r = FIRST + i;
+    let cap = 0;
+    camp.floors.forEach(fl => fl.flats.forEach(ft => ft.rooms.forEach(rm => { cap += rm.capacity; })));
+    const inCamp = occupants.filter(o => o.campNo === camp.campNo);
+    const onJob = inCamp.filter(o => o.employeeStatus === 'On Job').length;
+    const onLeave = inCamp.filter(o => o.employeeStatus === 'On Leave').length;
+    const rtdCount = rtdLogs.filter(x => x.vacatedCampNo === camp.campNo).length;
+    put(ws, `B${r}`, i + 1, 'center');
+    put(ws, `C${r}`, `${camp.campNo} (${camp.campArea})`, 'left');
+    put(ws, `D${r}`, cap, 'center');
+    put(ws, `E${r}`, onJob + onLeave, 'center');
+    put(ws, `F${r}`, onLeave, 'center');
+    put(ws, `G${r}`, rtdCount, 'center');
+    put(ws, `H${r}`, `${cap - (onJob + onLeave)} Beds Vacant`, 'left');
   });
 
-  const totalGridRows = Math.max(34, camps.length);
-  for (let i = 0; i < totalGridRows; i++) {
-    const rIdx = 5 + i;
-    ws.getRow(rIdx).height = 18;
-    ws.mergeCells(`H${rIdx}:I${rIdx}`);
+  if (meta.inspectionType) put(ws, 'D' + (40 + off), meta.inspectionType);
+  if (meta.conductedAt) put(ws, 'G' + (40 + off), meta.conductedAt);
+  put(ws, 'D' + (41 + off), today.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: '2-digit' }).replace(/ /g, '/'));
+  if (meta.remarks) put(ws, 'B' + (44 + off), `Remarks: ${meta.remarks}`);
+  if (meta.approverName) put(ws, 'B' + (47 + off), `Name: ${meta.approverName}`);
 
-    const camp = camps[i];
-    if (camp) {
-      let cap = 0;
-      camp.floors.forEach(fl => fl.flats.forEach(ft => ft.rooms.forEach(rm => { cap += rm.capacity; })));
-      const inCamp = occupants.filter(o => o.campNo === camp.campNo);
-      const onJob = inCamp.filter(o => o.employeeStatus === 'On Job').length;
-      const onLeave = inCamp.filter(o => o.employeeStatus === 'On Leave').length;
-      const rtdCount = rtdLogs.filter(r => r.vacatedCampNo === camp.campNo).length;
-
-      ws.getCell(`B${rIdx}`).value = i + 1;
-      ws.getCell(`C${rIdx}`).value = `${camp.campNo} (${camp.campArea})`;
-      ws.getCell(`D${rIdx}`).value = cap;
-      ws.getCell(`E${rIdx}`).value = onJob + onLeave;
-      ws.getCell(`F${rIdx}`).value = onLeave;
-      ws.getCell(`G${rIdx}`).value = rtdCount;
-      ws.getCell(`H${rIdx}`).value = `${cap - (onJob + onLeave)} Beds Vacant`;
-    }
-
-    ['B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'].forEach(col => {
-      const cell = ws.getCell(`${col}${rIdx}`);
-      cell.border = thinBorder;
-      cell.font = { name: 'Calibri', size: 10 };
-      cell.alignment = {
-        horizontal: col === 'C' || col === 'H' ? 'left' : 'center',
-        vertical: 'middle'
-      };
-    });
-  }
-
-  const footerStart = 5 + totalGridRows;
-
-  const rInspHdr = footerStart;
-  ws.mergeCells(`B${rInspHdr}:I${rInspHdr}`);
-  ws.getCell(`B${rInspHdr}`).value = 'Inspection Details';
-  ws.getCell(`B${rInspHdr}`).font = { name: 'Calibri', size: 11, bold: true };
-  ws.getCell(`B${rInspHdr}`).fill = headerFill;
-  ['B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'].forEach(c => { ws.getCell(`${c}${rInspHdr}`).border = thinBorder; });
-
-  const rInsp1 = footerStart + 1;
-  ws.mergeCells(`B${rInsp1}:C${rInsp1}`);
-  ws.mergeCells(`D${rInsp1}:E${rInsp1}`);
-  ws.mergeCells(`G${rInsp1}:I${rInsp1}`);
-  ws.getCell(`B${rInsp1}`).value = 'Type of Inspection:';
-  ws.getCell(`B${rInsp1}`).font = { name: 'Calibri', size: 10, bold: true };
-  ws.getCell(`D${rInsp1}`).value = meta.inspectionType || 'Weekly Routine Inspection';
-  ws.getCell(`F${rInsp1}`).value = 'Conducted at:';
-  ws.getCell(`F${rInsp1}`).font = { name: 'Calibri', size: 10, bold: true };
-  ws.getCell(`G${rInsp1}`).value = meta.conductedAt || 'All Active Camp Facilities';
-  ['B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'].forEach(c => { ws.getCell(`${c}${rInsp1}`).border = thinBorder; });
-
-  const rInsp2 = footerStart + 2;
-  ws.mergeCells(`B${rInsp2}:C${rInsp2}`);
-  ws.mergeCells(`D${rInsp2}:I${rInsp2}`);
-  ws.getCell(`B${rInsp2}`).value = "Camp Boss's Weekly Inspection conducted at:";
-  ws.getCell(`B${rInsp2}`).font = { name: 'Calibri', size: 10, bold: true };
-  ws.getCell(`D${rInsp2}`).value = todayFormatted;
-  ['B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'].forEach(c => { ws.getCell(`${c}${rInsp2}`).border = thinBorder; });
-
-  const rAppHdr = footerStart + 4;
-  ws.mergeCells(`B${rAppHdr}:I${rAppHdr}`);
-  ws.getCell(`B${rAppHdr}`).value = "Accommodation Department Head's approval";
-  ws.getCell(`B${rAppHdr}`).font = { name: 'Calibri', size: 11, bold: true };
-  ws.getCell(`B${rAppHdr}`).fill = headerFill;
-  ['B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'].forEach(c => { ws.getCell(`${c}${rAppHdr}`).border = thinBorder; });
-
-  const rRem = footerStart + 5;
-  ws.mergeCells(`B${rRem}:I${rRem}`);
-  ws.getCell(`B${rRem}`).value = `Remarks: ${meta.remarks || 'Regular accommodation operations compliant and inspected.'}`;
-  ws.getCell(`B${rRem}`).font = { name: 'Calibri', size: 10 };
-  ['B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'].forEach(c => { ws.getCell(`${c}${rRem}`).border = thinBorder; });
-
-  const rSign = footerStart + 6;
-  ws.mergeCells(`C${rSign}:D${rSign}`);
-  ws.mergeCells(`F${rSign}:G${rSign}`);
-  ws.getCell(`B${rSign}`).value = 'Name:';
-  ws.getCell(`B${rSign}`).font = { name: 'Calibri', size: 10, bold: true };
-  ws.getCell(`C${rSign}`).value = meta.approverName || 'Mohamed Bayoumi';
-  ws.getCell(`E${rSign}`).value = 'Signature:';
-  ws.getCell(`E${rSign}`).font = { name: 'Calibri', size: 10, bold: true };
-  ws.getCell(`F${rSign}`).value = '';
-  ws.getCell(`H${rSign}`).value = 'Date:';
-  ws.getCell(`H${rSign}`).font = { name: 'Calibri', size: 10, bold: true };
-  ws.getCell(`I${rSign}`).value = todayFormatted;
-  ['B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'].forEach(c => { ws.getCell(`${c}${rSign}`).border = thinBorder; });
-
-  const isoDate = today.toISOString().split('T')[0];
-  await downloadWorkbook(wb, `Camp Occupancy Summary Status - ${isoDate}.xlsx`);
+  if (extra > 0) setPrintArea(ws, `A1:J${48 + off}`);
+  applyFooter(ws);
+  if (meta.activity) await addActivitySheet(wb, meta.activity);
+  await saveFromTemplate(wb, buffer, `Camp Occupancy Summary Status - ${todayIso()}.xlsx`);
 }
 
 // ============================================================================
-// 2. DAILY OCCUPANCY REPORT
+// 2. DAILY OCCUPANCY REPORT (Form 03)
 // ============================================================================
 export async function exportDailyOccupancyReport(activeCamp, occupants, meta = {}) {
-  const wb = new ExcelJS.Workbook();
-  const ws = wb.addWorksheet('Sheet1', {
-    pageSetup: { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 1 }
+  const { wb, ws, buffer } = await loadTemplate(TEMPLATES.daily);
+  const FIRST = 5, TEMPLATE_ROWS = 22, LAST_COL = 10;
+  const list = occupants.filter(o => o.campNo === activeCamp?.campNo);
+  const extra = Math.max(0, list.length - TEMPLATE_ROWS);
+  if (extra > 0) shiftRowsDown(ws, FIRST + TEMPLATE_ROWS, 29, extra, LAST_COL);
+  extendTableRows(ws, FIRST + TEMPLATE_ROWS - 1, extra, LAST_COL);
+  if (extra > 0) setPrintArea(ws, `A1:J${29 + extra}`);
+
+  put(ws, 'D1', activeCamp?.campNo || '');
+  put(ws, 'H1', activeCamp?.campArea || '');
+
+  list.forEach((occ, i) => {
+    const r = FIRST + i;
+    put(ws, `A${r}`, i + 1, 'center');
+    put(ws, `B${r}`, occ.employeeId, 'center');
+    put(ws, `C${r}`, occ.employeeName, 'left');
+    put(ws, `D${r}`, occ.title, 'left');
+    put(ws, `E${r}`, occ.costCenter, 'center');
+    put(ws, `F${r}`, occ.roomNo, 'center');
+    put(ws, `G${r}`, occ.employeeStatus, 'center');
+    put(ws, `H${r}`, occ.entryDate ? String(occ.entryDate).slice(0, 10) : '', 'center');
+    put(ws, `I${r}`, occ.exitDate ? String(occ.exitDate).slice(0, 10) : '-', 'center');
+    if (meta.enteredBy) put(ws, `J${r}`, meta.enteredBy, 'center');
   });
 
-  const todayStr = new Date().toISOString().split('T')[0];
-  const campOccupants = occupants.filter(o => o.campNo === activeCamp?.campNo);
-
-  ws.columns = [
-    { width: 8 },  // A: Sr. No.
-    { width: 14 }, // B: Code*
-    { width: 26 }, // C: Name
-    { width: 20 }, // D: Designation
-    { width: 18 }, // E: Project/Dept No.
-    { width: 14 }, // F: Room No.
-    { width: 14 }, // G: Status
-    { width: 14 }, // H: Arrival
-    { width: 14 }, // I: Leaving
-    { width: 18 }  // J: Entered by
-  ];
-
-  await addLogoToWorkbook(wb, ws, { col: 0.2, row: 0.1 }, { width: 90, height: 38 });
-
-  ws.mergeCells('C1:H1');
-  ws.getCell('C1').value = 'DAILY OCCUPANCY REPORT';
-  ws.getCell('C1').font = { name: 'Calibri', size: 14, bold: true };
-  ws.getCell('C1').alignment = { horizontal: 'center', vertical: 'middle' };
-  ws.getRow(1).height = 32;
-
-  ws.mergeCells('A2:B2');
-  ws.getCell('A2').value = `Accommodation No.: ${activeCamp?.campNo || 'CAMP-01'}`;
-  ws.getCell('A2').font = { name: 'Calibri', size: 11, bold: true };
-
-  ws.mergeCells('G2:J2');
-  ws.getCell('G2').value = `Area: ${activeCamp?.campArea || 'Farwaniya'}`;
-  ws.getCell('G2').font = { name: 'Calibri', size: 11, bold: true };
-
-  ws.mergeCells('A3:A4');
-  ws.mergeCells('B3:E3');
-  ws.mergeCells('F3:G3');
-  ws.mergeCells('H3:I3');
-  ws.mergeCells('J3:J4');
-
-  ws.getCell('A3').value = 'Sr. No.';
-  ws.getCell('B3').value = 'Employee';
-  ws.getCell('F3').value = 'Occupancy';
-  ws.getCell('H3').value = 'Date';
-  ws.getCell('J3').value = 'Entered by';
-
-  const subHeaders = [
-    { col: 'B', text: 'Code*' },
-    { col: 'C', text: 'Name' },
-    { col: 'D', text: 'Designation' },
-    { col: 'E', text: 'Project/ Dept. No.' },
-    { col: 'F', text: 'Room No.' },
-    { col: 'G', text: 'Status' },
-    { col: 'H', text: 'Arrival' },
-    { col: 'I', text: 'Leaving' }
-  ];
-  subHeaders.forEach(sh => {
-    ws.getCell(`${sh.col}4`).value = sh.text;
-  });
-
-  [3, 4].forEach(r => {
-    ws.getRow(r).height = 20;
-    ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J'].forEach(col => {
-      const c = ws.getCell(`${col}${r}`);
-      c.font = { name: 'Calibri', size: 10, bold: true };
-      c.alignment = { horizontal: 'center', vertical: 'middle' };
-      c.fill = headerFill;
-      c.border = thinBorder;
-    });
-  });
-
-  const totalRows = Math.max(22, campOccupants.length);
-  for (let i = 0; i < totalRows; i++) {
-    const rIdx = 5 + i;
-    ws.getRow(rIdx).height = 18;
-    const occ = campOccupants[i];
-
-    if (occ) {
-      ws.getCell(`A${rIdx}`).value = i + 1;
-      ws.getCell(`B${rIdx}`).value = occ.employeeId;
-      ws.getCell(`C${rIdx}`).value = occ.employeeName;
-      ws.getCell(`D${rIdx}`).value = occ.title;
-      ws.getCell(`E${rIdx}`).value = occ.costCenter;
-      ws.getCell(`F${rIdx}`).value = occ.roomNo;
-      ws.getCell(`G${rIdx}`).value = occ.employeeStatus;
-      ws.getCell(`H${rIdx}`).value = occ.entryDate;
-      ws.getCell(`I${rIdx}`).value = occ.exitDate || '-';
-      ws.getCell(`J${rIdx}`).value = meta.enteredBy || 'Camp Coordinator';
-    }
-
-    ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J'].forEach(col => {
-      const cell = ws.getCell(`${col}${rIdx}`);
-      cell.border = thinBorder;
-      cell.font = { name: 'Calibri', size: 10 };
-      cell.alignment = { horizontal: col === 'C' || col === 'D' ? 'left' : 'center', vertical: 'middle' };
-    });
-  }
-
-  const noteRow = 5 + totalRows + 1;
-  ws.mergeCells(`A${noteRow}:J${noteRow}`);
-  ws.getCell(`A${noteRow}`).value = 'Note: * - Employee code refers herein Al Dhow ID No, Civil ID No. and Passport No.';
-  ws.getCell(`A${noteRow}`).font = { name: 'Calibri', size: 9, italic: true };
-
-  await downloadWorkbook(wb, `Daily Occupancy Report - ${activeCamp?.campNo || 'CAMP'} - ${todayStr}.xlsx`);
+  applyHeaderRefDate(ws, '', todayIso());
+  applyFooter(ws);
+  if (meta.activity) await addActivitySheet(wb, meta.activity);
+  await saveFromTemplate(wb, buffer, `Daily Occupancy Report - ${activeCamp?.campNo || 'CAMP'} - ${todayIso()}.xlsx`);
 }
 
 // ============================================================================
-// 3. MATERIAL ISSUANCE FORM (Doc. Ref: 150-04)
+// 3. MATERIAL ISSUANCE FORM (Form 04)
 // ============================================================================
 export async function exportMaterialIssuanceForm(occ, arrivalType = 'Local Residency Transfer', meta = {}) {
-  const wb = new ExcelJS.Workbook();
-  const ws = wb.addWorksheet('150-04', {
-    pageSetup: { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 1 }
-  });
-
-  const todayStr = new Date().toISOString().split('T')[0];
+  const { wb, ws, buffer } = await loadTemplate(TEMPLATES.material);
   const docRefNo = meta.docRef || occ.afrEntryRef || occ.afrLogNo || '150-04';
-  const footer = meta.footer || { issueNo: 'Issue 2.0', issueDate: '13-Apr-2025', formNo: 'MSP 150/ Form 04' };
   const matIssued = meta.materials || occ.materialsIssued || { mattress: true, pillow: true, bedsheet: true, blanket: true };
   const isOverseas = arrivalType === 'Overseas';
+  const arrival = occ.entryDate ? String(occ.entryDate).slice(0, 10) : todayIso();
+  if (meta.footer) setFormFooter(meta.footer);
 
-  ws.columns = [
-    { width: 3 },  // A margin
-    { width: 14 }, // B
-    { width: 14 }, // C
-    { width: 16 }, // D
-    { width: 16 }, // E
-    { width: 18 }, // F
-    { width: 22 }, // G
-    { width: 18 }, // H
-    { width: 16 }  // I
-  ];
-  const COLS = ['B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'];
-  const font = (bold = false, size = 10, italic = false) => ({ name: 'Calibri', size, bold, italic });
-  const box = (range, { fill = false, bold = false, align = 'center' } = {}) => {
-    const [from, to] = range.split(':');
-    const cols = COLS.slice(COLS.indexOf(from[0]), COLS.indexOf((to || from)[0]) + 1);
-    const rowFrom = parseInt(from.slice(1), 10), rowTo = parseInt((to || from).slice(1), 10);
-    for (let r = rowFrom; r <= rowTo; r++) cols.forEach(c => {
-      const cell = ws.getCell(`${c}${r}`);
-      cell.border = thinBorder;
-      if (fill) cell.fill = headerFill;
-      cell.font = font(bold);
-      cell.alignment = { horizontal: align, vertical: 'middle', wrapText: true };
-    });
-  };
-  const put = (addr, value) => { ws.getCell(addr).value = value; };
+  put(ws, 'U1', docRefNo);
+  put(ws, 'U3', todayIso());
+  put(ws, 'M8', isOverseas ? '✓' : '', 'center');
+  put(ws, 'R8', !isOverseas ? '✓' : '', 'center');
+  put(ws, 'V8', arrival, 'center');
 
-  // Header: logo | title | doc ref + date
-  await addLogoToWorkbook(wb, ws, { col: 1.1, row: 0.2 }, { width: 95, height: 40 });
-  ws.mergeCells('C1:G2'); ws.mergeCells('H1:I1'); ws.mergeCells('H2:I2'); ws.mergeCells('B1:B2');
-  put('C1', 'EMPLOYEE NEW ARRIVAL - MATERIAL ISSUANCE FORM');
-  put('H1', `Doc. Ref.: ${docRefNo}`);
-  put('H2', `Date: ${todayStr}`);
-  box('B1:I2');
-  ws.getCell('C1').font = font(true, 13);
-  ws.getCell('H1').alignment = { horizontal: 'left', vertical: 'middle' };
-  ws.getCell('H2').alignment = { horizontal: 'left', vertical: 'middle' };
-  ws.getRow(1).height = 24; ws.getRow(2).height = 24;
+  put(ws, 'B11', occ.costCenter || '', 'center');
+  put(ws, 'C11', occ.employeeId || '', 'center');
+  put(ws, 'E11', occ.employeeName || '', 'center');
+  put(ws, 'G11', occ.nationality || '', 'center');
+  put(ws, 'J11', [occ.passportNo, occ.civilId].filter(Boolean).join(' / '), 'center');
+  put(ws, 'R11', `${occ.title || ''}${occ.roomGrade ? ` (${occ.roomGrade})` : ''}`, 'center');
 
-  // Employee details line
-  ws.mergeCells('B3:C3'); ws.mergeCells('D3:G3'); ws.mergeCells('H3:I3');
-  put('B3', 'Employee Details:');
-  put('D3', `Arrival Type :   Overseas [${isOverseas ? 'X' : '  '}]     Local Residency Transfer [${!isOverseas ? 'X' : '  '}]`);
-  put('H3', `Arrival Date :  ${occ.entryDate || todayStr}`);
-  box('B3:I3', { bold: true });
-  ws.getCell('B3').alignment = { horizontal: 'left', vertical: 'middle' };
-  ws.getRow(3).height = 28;
-
-  // Employee table: 6 columns
-  ws.mergeCells('D4:E4'); ws.mergeCells('H4:I4'); ws.mergeCells('D5:E5'); ws.mergeCells('H5:I5');
-  put('B4', 'Project / Dept. No.'); put('C4', 'Emp. Code'); put('D4', 'Name'); put('F4', 'Nationality'); put('G4', 'Passport / Civil ID No.'); put('H4', 'Designation');
-  box('B4:I4', { fill: true, bold: true });
-  put('B5', occ.costCenter || ''); put('C5', occ.employeeId || ''); put('D5', occ.employeeName || ''); put('F5', occ.nationality || '');
-  put('G5', [occ.passportNo, occ.civilId].filter(Boolean).join(' / ')); put('H5', `${occ.title || ''}${occ.roomGrade ? ` (${occ.roomGrade})` : ''}`);
-  box('B5:I5');
-  ws.getRow(5).height = 36;
-
-  // Materials table
-  ws.mergeCells('B7:B8'); ws.mergeCells('C7:C8'); ws.mergeCells('D7:E7'); ws.mergeCells('F7:F8'); ws.mergeCells('G7:G8'); ws.mergeCells('H7:I8');
-  put('B7', 'Sl. No.'); put('C7', 'List of Materials'); put('D7', 'Total Qty Issued'); put('D8', 'YES'); put('E8', 'No');
-  put('F7', 'Accommodation Request Ref. No. & Date'); put('G7', 'Assigned Camp No.'); put('H7', 'Assigned Room No.');
-  box('B7:I8', { fill: true, bold: true });
-  ws.getRow(7).height = 24; ws.getRow(8).height = 24;
-
-  const materials = [
-    { name: 'Mattress', key: 'mattress' }, { name: 'Pillow', key: 'pillow' },
-    { name: 'Bedsheet', key: 'bedsheet' }, { name: 'Blanket', key: 'blanket' }
-  ];
-  materials.forEach((m, idx) => {
-    const r = 9 + idx;
-    const issued = matIssued[m.key] !== false;
-    put(`B${r}`, idx + 1); put(`C${r}`, m.name);
-    put(`D${r}`, issued ? 1 : ''); put(`E${r}`, issued ? '' : 'X');
+  ['mattress', 'pillow', 'bedsheet', 'blanket'].forEach((key, idx) => {
+    const r = 15 + idx;
+    const issued = matIssued[key] !== false;
+    put(ws, `G${r}`, issued ? 1 : '', 'center');
+    put(ws, `H${r}`, issued ? '' : '✓', 'center');
   });
-  ws.mergeCells('F9:F13'); ws.mergeCells('G9:G13'); ws.mergeCells('H9:I13');
-  put('F9', `${docRefNo} (${todayStr})`); put('G9', occ.campNo || ''); put('H9', occ.roomNo || '');
-  box('B9:I13');
-  for (let r = 9; r <= 12; r++) ws.getCell(`C${r}`).alignment = { horizontal: 'left', vertical: 'middle' };
-  ws.getCell('G9').font = font(true); ws.getCell('H9').font = font(true);
+  put(ws, 'K15', `${docRefNo} (${todayIso()})`, 'center');
+  put(ws, 'R15', occ.campNo || '', 'center');
+  put(ws, 'W15', occ.roomNo || '', 'center');
 
-  ws.mergeCells('B15:I15');
-  put('B15', 'Note:  Employee has to return the received items in case of vacating the accommodation.');
-  ws.getCell('B15').font = font(true, 10, true);
-
-  // Sign-off table (left blank for wet signatures)
-  ws.mergeCells('C17:D17'); ws.mergeCells('E17:G17'); ws.mergeCells('H17:I17');
-  put('C17', 'Requested by'); put('E17', 'Issued by'); put('H17', 'Approved by');
-  box('B17:I17', { fill: true, bold: true });
-  ['Name:', 'Designation:', 'Signature:', 'Date:'].forEach((label, i) => {
-    const r = 18 + i;
-    ws.mergeCells(`C${r}:D${r}`); ws.mergeCells(`E${r}:G${r}`); ws.mergeCells(`H${r}:I${r}`);
-    put(`B${r}`, label);
-    box(`B${r}:I${r}`);
-    ws.getCell(`B${r}`).font = font(true);
-    ws.getCell(`B${r}`).alignment = { horizontal: 'left', vertical: 'middle' };
-    ws.getRow(r).height = 24;
-  });
-
-  // Footer: issue / revision no, page, form no
-  ws.mergeCells('B23:D23'); ws.mergeCells('E23:G23'); ws.mergeCells('H23:I23');
-  put('B23', `${footer.issueNo}/ ${footer.issueDate}`); put('E23', 'Page 1 of 1'); put('H23', footer.formNo);
-  ws.getCell('B23').font = font(false, 9); ws.getCell('E23').font = font(false, 9); ws.getCell('H23').font = font(false, 9);
-  ws.getCell('B23').alignment = { horizontal: 'left' }; ws.getCell('E23').alignment = { horizontal: 'center' }; ws.getCell('H23').alignment = { horizontal: 'right' };
-
-  await downloadWorkbook(wb, `Material Issuance Form - ${occ.employeeId} - ${occ.employeeName}.xlsx`);
+  applyFooter(ws, { withFormNo: true });
+  await saveFromTemplate(wb, buffer, `Material Issuance Form - ${occ.employeeId} - ${occ.employeeName}.xlsx`);
 }
 
 // ============================================================================
-// 4. OCCUPANTS RELOCATION FORM
+// 4. OCCUPANTS RELOCATION FORM (Form 06)
 // ============================================================================
 export async function exportOccupantsRelocationForm(relocationRecords, meta = {}) {
-  const wb = new ExcelJS.Workbook();
-  const ws = wb.addWorksheet('Sheet1', {
-    pageSetup: { paperSize: 9, orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 1 }
-  });
-
-  const todayStr = new Date().toISOString().split('T')[0];
+  const { wb, ws, buffer } = await loadTemplate(TEMPLATES.relocation);
+  const FIRST = 3, TEMPLATE_ROWS = 26, LAST_COL = 15;
   const list = Array.isArray(relocationRecords) ? relocationRecords : [relocationRecords];
+  const extra = Math.max(0, list.length - TEMPLATE_ROWS);
+  if (extra > 0) shiftRowsDown(ws, FIRST + TEMPLATE_ROWS, 35, extra, LAST_COL);
+  extendTableRows(ws, FIRST + TEMPLATE_ROWS - 1, extra, LAST_COL);
+  if (extra > 0) setPrintArea(ws, `A1:O${35 + extra}`);
 
-  ws.columns = [
-    { width: 3 },  // A
-    { width: 8 },  // B: Sr. No.
-    { width: 14 }, // C: Employee ID
-    { width: 26 }, // D: Employee Name
-    { width: 18 }, // E: Designation
-    { width: 16 }, // F: From
-    { width: 16 }, // G: To
-    { width: 16 }, // H: Date of Relocation
-    { width: 24 }  // I: Remarks / Doc Ref
-  ];
-
-  await addLogoToWorkbook(wb, ws, { col: 1.1, row: 0.2 }, { width: 95, height: 40 });
-
-  ws.mergeCells('C1:I1');
-  ws.getCell('C1').value = 'OCCUPANTS RELOCATION FORM';
-  ws.getCell('C1').font = { name: 'Calibri', size: 14, bold: true };
-  ws.getCell('C1').alignment = { horizontal: 'center', vertical: 'middle' };
-  ws.getRow(1).height = 35;
-
-  const headers = [
-    { col: 'B', text: 'Sr. No.' },
-    { col: 'C', text: 'Employee ID' },
-    { col: 'D', text: 'Employee Name' },
-    { col: 'E', text: 'Designation' },
-    { col: 'F', text: 'From' },
-    { col: 'G', text: 'To' },
-    { col: 'H', text: 'Date of Relocation' },
-    { col: 'I', text: 'Remarks & Doc. Ref #' }
-  ];
-  ws.getRow(3).height = 24;
-  headers.forEach(h => {
-    const c = ws.getCell(`${h.col}3`);
-    c.value = h.text;
-    c.font = { name: 'Calibri', size: 10, bold: true };
-    c.fill = headerFill;
-    c.border = thinBorder;
-    c.alignment = { horizontal: 'center', vertical: 'middle' };
+  list.forEach((rec, i) => {
+    const r = FIRST + i;
+    const refText = rec.docRef ? `[Ref: ${rec.docRef}] ` : '';
+    put(ws, `B${r}`, i + 1, 'center');
+    put(ws, `C${r}`, rec.employeeId, 'center');
+    put(ws, `D${r}`, rec.employeeName, 'left');
+    put(ws, `H${r}`, rec.title || 'Staff', 'center');
+    put(ws, `J${r}`, rec.fromRoom || rec.oldRoomNo, 'center');
+    put(ws, `K${r}`, rec.toRoom || rec.newRoomNo, 'center');
+    put(ws, `L${r}`, rec.relocationDate || todayIso(), 'center');
+    put(ws, `M${r}`, `${refText}${rec.reason || 'Camp Reallocation'}`, 'left');
+    // the template's From / To / Remarks columns are narrow: wrap long text and give the row the height it needs
+    const wrap = (addr) => { const c = ws.getCell(addr); c.alignment = { ...(c.alignment || {}), wrapText: true }; };
+    ['D', 'H', 'J', 'K', 'M'].forEach(col => wrap(`${col}${r}`));
+    const lines = Math.max(
+      Math.ceil(String(rec.fromRoom || rec.oldRoomNo || '').length / 12),
+      Math.ceil(String(rec.toRoom || rec.newRoomNo || '').length / 8),
+      Math.ceil(`${refText}${rec.reason || 'Camp Reallocation'}`.length / 22), 1);
+    if (lines > 1) ws.getRow(r).height = Math.min(lines, 5) * 14;
   });
 
-  const totalRows = Math.max(24, list.length);
-  for (let i = 0; i < totalRows; i++) {
-    const r = 4 + i;
-    ws.getRow(r).height = 18;
-    const rec = list[i];
-    if (rec) {
-      const refText = rec.docRef ? `[Ref: ${rec.docRef}] ` : '';
-      ws.getCell(`B${r}`).value = i + 1;
-      ws.getCell(`C${r}`).value = rec.employeeId;
-      ws.getCell(`D${r}`).value = rec.employeeName;
-      ws.getCell(`E${r}`).value = rec.title || 'Staff';
-      ws.getCell(`F${r}`).value = rec.fromRoom || rec.oldRoomNo;
-      ws.getCell(`G${r}`).value = rec.toRoom || rec.newRoomNo;
-      ws.getCell(`H${r}`).value = rec.relocationDate || todayStr;
-      ws.getCell(`I${r}`).value = `${refText}${rec.reason || 'Camp Reallocation'}`;
-    }
-    ['B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'].forEach(col => {
-      const cell = ws.getCell(`${col}${r}`);
-      cell.border = thinBorder;
-      cell.font = { name: 'Calibri', size: 10 };
-      cell.alignment = { horizontal: col === 'D' || col === 'I' ? 'left' : 'center', vertical: 'middle' };
-    });
-  }
-
-  const fStart = 4 + totalRows + 1;
-  ws.mergeCells(`C${fStart}:D${fStart}`);
-  ws.mergeCells(`E${fStart}:F${fStart}`);
-  ws.mergeCells(`G${fStart}:I${fStart}`);
-  ws.getCell(`C${fStart}`).value = 'Prepared by';
-  ws.getCell(`E${fStart}`).value = 'Reviewed by';
-  ws.getCell(`G${fStart}`).value = 'Approved by';
-  ['B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'].forEach(c => {
-    ws.getCell(`${c}${fStart}`).font = { name: 'Calibri', size: 10, bold: true };
-    ws.getCell(`${c}${fStart}`).fill = headerFill;
-    ws.getCell(`${c}${fStart}`).border = thinBorder;
-  });
-
-  const sRows = [
-    { offset: 1, label: 'Name:', c1: meta.preparedByName || 'Camp Supervisor', c2: 'Project Coordinator', c3: 'Mohamed Bayoumi' },
-    { offset: 2, label: 'Designation:', c1: 'Camp Admin', c2: 'Site Engineer', c3: 'Accommodation Head' },
-    { offset: 3, label: 'Signature:', c1: '', c2: '', c3: '' },
-    { offset: 4, label: 'Date:', c1: todayStr, c2: todayStr, c3: todayStr }
-  ];
-  sRows.forEach(sr => {
-    const r = fStart + sr.offset;
-    ws.mergeCells(`C${r}:D${r}`);
-    ws.mergeCells(`E${r}:F${r}`);
-    ws.mergeCells(`G${r}:I${r}`);
-    ws.getCell(`B${r}`).value = sr.label;
-    ws.getCell(`B${r}`).font = { name: 'Calibri', size: 10, bold: true };
-    ws.getCell(`C${r}`).value = sr.c1;
-    ws.getCell(`E${r}`).value = sr.c2;
-    ws.getCell(`G${r}`).value = sr.c3;
-    ['B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'].forEach(c => { ws.getCell(`${c}${r}`).border = thinBorder; });
-  });
-
-  await downloadWorkbook(wb, `Occupants Relocation Form - ${todayStr}.xlsx`);
+  const docRef = list.length === 1 ? list[0].docRef : '';
+  applyHeaderRefDate(ws, docRef, todayIso());
+  applyFooter(ws);
+  await saveFromTemplate(wb, buffer, `Occupants Relocation Form - ${todayIso()}.xlsx`);
 }
 
 // ============================================================================
-// 5. ACCOMMODATION MISCONDUCT REPORT
+// 5. ACCOMMODATION MISCONDUCT REPORT (Form 09)
 // ============================================================================
 export async function exportAccommodationMisconductReport(incident) {
-  const wb = new ExcelJS.Workbook();
-  const ws = wb.addWorksheet('Sheet1', {
-    pageSetup: { paperSize: 9, orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 1 }
-  });
+  const { wb, ws, buffer } = await loadTemplate(TEMPLATES.misconductReport);
+  put(ws, 'E3', incident.campNo || '');
+  put(ws, 'K3', incident.incidentDate || todayIso());
+  put(ws, 'E4', incident.incidentLocation || incident.location || '');
+  put(ws, 'K4', incident.incidentTime || '');
+  put(ws, 'E5', incident.employeeName || '');
+  put(ws, 'K5', incident.employeeId || '');
+  put(ws, 'E6', incident.title || '');
+  put(ws, 'K6', [incident.division, incident.costCenter].filter(Boolean).join(' / '));
+  put(ws, 'E7', incident.roomNo || '');
+  put(ws, 'K7', incident.contactNo || '');
 
-  const todayStr = new Date().toISOString().split('T')[0];
+  const desc = ws.getCell('B10');
+  desc.value = incident.description || '';
+  desc.alignment = { ...(desc.alignment || {}), horizontal: 'left', vertical: 'top', wrapText: true };
 
-  ws.columns = [
-    { width: 3 },  // A
-    { width: 22 }, // B
-    { width: 26 }, // C
-    { width: 18 }, // D
-    { width: 24 }  // E
-  ];
-
-  await addLogoToWorkbook(wb, ws, { col: 1.1, row: 0.2 }, { width: 95, height: 40 });
-
-  ws.mergeCells('C1:E1');
-  ws.getCell('C1').value = 'ACCOMMODATION MISCONDUCT REPORT';
-  ws.getCell('C1').font = { name: 'Calibri', size: 14, bold: true };
-  ws.getCell('C1').alignment = { horizontal: 'center', vertical: 'middle' };
-  ws.getRow(1).height = 35;
-
-  ws.mergeCells('B2:E2');
-  ws.getCell('B2').value = 'Details of Offence';
-  ws.getCell('B2').font = { name: 'Calibri', size: 11, bold: true };
-  ws.getCell('B2').fill = headerFill;
-  ['B', 'C', 'D', 'E'].forEach(c => { ws.getCell(`${c}2`).border = thinBorder; });
-
-  const offenceRows = [
-    ['Accommodation No.:', incident.campNo, 'Date:', incident.incidentDate || todayStr],
-    ['Location of Offence:', incident.incidentLocation || incident.location, 'Time:', incident.incidentTime || '14:00'],
-    ['Name of Offender:', incident.employeeName, 'ID No.:', incident.employeeId],
-    ['Designation:', incident.title || 'Worker', 'Div./ Dept./ Proj.:', `${incident.division} / ${incident.costCenter}`],
-    ['Room No.:', incident.roomNo, 'Contact No.:', incident.contactNo || '+965']
-  ];
-
-  offenceRows.forEach((rowVals, idx) => {
-    const r = 3 + idx;
-    ws.getRow(r).height = 20;
-    ws.getCell(`B${r}`).value = rowVals[0];
-    ws.getCell(`B${r}`).font = { name: 'Calibri', size: 10, bold: true };
-    ws.getCell(`C${r}`).value = rowVals[1];
-    ws.getCell(`D${r}`).value = rowVals[2];
-    ws.getCell(`D${r}`).font = { name: 'Calibri', size: 10, bold: true };
-    ws.getCell(`E${r}`).value = rowVals[3];
-    ['B', 'C', 'D', 'E'].forEach(c => { ws.getCell(`${c}${r}`).border = thinBorder; });
-  });
-
-  ws.mergeCells('B9:E9');
-  ws.getCell('B9').value = 'Brief Description of Offence';
-  ws.getCell('B9').font = { name: 'Calibri', size: 11, bold: true };
-  ws.getCell('B9').fill = headerFill;
-  ['B', 'C', 'D', 'E'].forEach(c => { ws.getCell(`${c}9`).border = thinBorder; });
-
-  ws.mergeCells('B10:E12');
-  ws.getCell('B10').value = incident.description || 'Violation of camp safety and residential regulations.';
-  ws.getCell('B10').alignment = { horizontal: 'left', vertical: 'top', wrapText: true };
-  for (let r = 10; r <= 12; r++) {
-    ['B', 'C', 'D', 'E'].forEach(c => { ws.getCell(`${c}${r}`).border = thinBorder; });
+  if (incident.witnessName) {
+    put(ws, 'B17', 1, 'center');
+    put(ws, 'C17', incident.witnessName);
+    put(ws, 'F17', incident.witnessId || '', 'center');
+    put(ws, 'H17', incident.witnessRoom || '', 'center');
+    put(ws, 'K17', incident.witnessPhone || '', 'center');
   }
 
-  ws.mergeCells('B14:E14');
-  ws.getCell('B14').value = 'Witness (if available)';
-  ws.getCell('B14').font = { name: 'Calibri', size: 11, bold: true };
-  ws.getCell('B14').fill = headerFill;
-  ['B', 'C', 'D', 'E'].forEach(c => { ws.getCell(`${c}14`).border = thinBorder; });
+  if (incident.reportedBy) {
+    ws.mergeCells('B23:E23');
+    const n = put(ws, 'B23', incident.reportedBy);
+    n.alignment = { horizontal: 'center', vertical: 'bottom' };
+    ws.mergeCells('K23:L23');
+    const d = put(ws, 'K23', todayIso());
+    d.alignment = { horizontal: 'center', vertical: 'bottom' };
+  }
 
-  const wHeaders = [
-    { col: 'B', text: 'Witness Name' },
-    { col: 'C', text: 'ID No.' },
-    { col: 'D', text: 'Room No.' },
-    { col: 'E', text: 'Contact No.' }
-  ];
-  wHeaders.forEach(wh => {
-    const c = ws.getCell(`${wh.col}15`);
-    c.value = wh.text;
-    c.font = { name: 'Calibri', size: 10, bold: true };
-    c.border = thinBorder;
-  });
-
-  ws.getCell('B16').value = incident.witnessName || 'N/A';
-  ws.getCell('C16').value = incident.witnessId || 'N/A';
-  ws.getCell('D16').value = incident.witnessRoom || 'N/A';
-  ws.getCell('E16').value = incident.witnessPhone || '+965';
-  ['B', 'C', 'D', 'E'].forEach(c => { ws.getCell(`${c}16`).border = thinBorder; });
-
-  const depts = [
-    { r: 18, title: 'Submitted by (Camp Supervisor):', name: incident.reportedBy || 'Camp Supervisor' },
-    { r: 21, title: 'Recommendation - Accommodation Department:', name: 'Mohamed Bayoumi' },
-    { r: 24, title: 'Recommendation - Division / Project Department:', name: 'Project Site Manager' },
-    { r: 27, title: 'Action Taken - Human Resources Department:', name: 'HR Disciplinary Committee' }
-  ];
-
-  depts.forEach(d => {
-    ws.mergeCells(`B${d.r}:E${d.r}`);
-    ws.getCell(`B${d.r}`).value = d.title;
-    ws.getCell(`B${d.r}`).font = { name: 'Calibri', size: 10, bold: true };
-    ws.getCell(`B${d.r}`).fill = headerFill;
-    ['B', 'C', 'D', 'E'].forEach(c => { ws.getCell(`${c}${d.r}`).border = thinBorder; });
-
-    const nr = d.r + 1;
-    ws.getCell(`B${nr}`).value = `Name: ${d.name}`;
-    ws.getCell(`C${nr}`).value = 'Signature: ________________';
-    ws.getCell(`D${nr}`).value = 'Date:';
-    ws.getCell(`E${nr}`).value = todayStr;
-    ['B', 'C', 'D', 'E'].forEach(c => { ws.getCell(`${c}${nr}`).border = thinBorder; });
-  });
-
-  await downloadWorkbook(wb, `Accommodation Misconduct Report - ${incident.employeeId} - ${todayStr}.xlsx`);
+  applyHeaderRefDate(ws, incident.docRef || '', '', { refOnOwnLine: true });
+  applyFooter(ws);
+  await saveFromTemplate(wb, buffer, `Accommodation Misconduct Report - ${incident.employeeId} - ${todayIso()}.xlsx`);
 }
 
 // ============================================================================
 // 6. MISCONDUCT REPORT LOG
 // ============================================================================
 export async function exportMisconductLog(misconductLogs) {
-  const wb = new ExcelJS.Workbook();
-  const ws = wb.addWorksheet('Sheet-1', {
-    pageSetup: { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 1 }
-  });
-
-  const todayStr = new Date().toISOString().split('T')[0];
-
-  ws.columns = [
-    { width: 8 },  // A: Sl N.
-    { width: 12 }, // B: ID
-    { width: 24 }, // C: Name
-    { width: 18 }, // D: Designation
-    { width: 15 }, // E: Incident Date
-    { width: 24 }, // F: Incident Location
-    { width: 28 }, // G: Type of Violation
-    { width: 16 }, // H: Doc Ref
-    { width: 16 }, // I: Cost Center
-    { width: 24 }  // J: Remarks
-  ];
-
-  await addLogoToWorkbook(wb, ws, { col: 0.2, row: 0.1 }, { width: 90, height: 38 });
-
-  ws.mergeCells('C1:J1');
-  ws.getCell('C1').value = 'EMPLOYEE DISCIPLINARY ACTION LOG';
-  ws.getCell('C1').font = { name: 'Calibri', size: 14, bold: true };
-  ws.getCell('C1').alignment = { horizontal: 'center', vertical: 'middle' };
-  ws.getRow(1).height = 34;
-
-  const headers = ['Sl N.', 'ID', 'Name', 'Designation', 'Incident Date', 'Incident Location', 'Type of Violation', 'Doc Ref', 'Cost Center', 'Remarks'];
-  ws.getRow(2).height = 24;
-  headers.forEach((h, i) => {
-    const col = String.fromCharCode(65 + i);
-    const cell = ws.getCell(`${col}2`);
-    cell.value = h;
-    cell.font = { name: 'Calibri', size: 10, bold: true };
-    cell.fill = headerFill;
-    cell.border = thinBorder;
-    cell.alignment = { horizontal: 'center', vertical: 'middle' };
-  });
-
-  const totalRows = Math.max(20, misconductLogs.length);
-  for (let i = 0; i < totalRows; i++) {
+  const { wb, ws, buffer } = await loadTemplate(TEMPLATES.misconductLog);
+  const border = { style: 'thin', color: { argb: 'FF000000' } };
+  misconductLogs.forEach((item, i) => {
     const r = 3 + i;
-    ws.getRow(r).height = 18;
-    const item = misconductLogs[i];
-    if (item) {
-      ws.getCell(`A${r}`).value = i + 1;
-      ws.getCell(`B${r}`).value = item.employeeId;
-      ws.getCell(`C${r}`).value = item.employeeName;
-      ws.getCell(`D${r}`).value = item.title || 'Staff';
-      ws.getCell(`E${r}`).value = item.incidentDate;
-      ws.getCell(`F${r}`).value = item.incidentLocation;
-      ws.getCell(`G${r}`).value = item.typeOfViolation;
-      ws.getCell(`H${r}`).value = item.docRef || `DISC-${item.employeeId}`;
-      ws.getCell(`I${r}`).value = item.costCenter;
-      ws.getCell(`J${r}`).value = item.remarks;
-    }
-    ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J'].forEach(col => {
-      const c = ws.getCell(`${col}${r}`);
-      c.border = thinBorder;
-      c.font = { name: 'Calibri', size: 10 };
+    const vals = [i + 1, item.employeeId, item.employeeName, item.title || 'Staff', item.incidentDate, item.incidentLocation,
+      item.typeOfViolation, item.docRef || `DISC-${item.employeeId}`, item.costCenter, item.remarks];
+    vals.forEach((v, idx) => {
+      const cell = ws.getCell(r, idx + 1);
+      cell.value = v === undefined || v === null ? '' : v;
+      cell.font = { name: 'Calibri', size: 11 };
+      cell.border = { top: border, left: border, bottom: border, right: border };
+      cell.alignment = { vertical: 'middle', wrapText: idx === 9, horizontal: idx === 0 ? 'center' : undefined };
     });
-  }
-
-  await downloadWorkbook(wb, `Accommodation Misconduct Report Log - ${todayStr}.xlsx`);
+  });
+  await saveFromTemplate(wb, buffer, `Accommodation Misconduct Report Log - ${todayIso()}.xlsx`);
 }
 
 // ============================================================================
 // 7. MAINTENANCE LOG
 // ============================================================================
 export async function exportMaintenanceLog(maintenanceRecords) {
-  const wb = new ExcelJS.Workbook();
-  const ws = wb.addWorksheet('Complaint report', {
-    pageSetup: { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 1 }
+  const { wb, ws, buffer } = await loadTemplate(TEMPLATES.maintenance);
+  const FIRST = 4, TEMPLATE_ROWS = 20, LAST_COL = 16;
+  const extra = Math.max(0, maintenanceRecords.length - TEMPLATE_ROWS);
+  extendTableRows(ws, FIRST + TEMPLATE_ROWS - 1, extra, LAST_COL);
+  if (extra > 0) setPrintArea(ws, `A1:P${FIRST + TEMPLATE_ROWS - 1 + extra}`);
+
+  maintenanceRecords.forEach((item, i) => {
+    const r = FIRST + i;
+    const vals = [
+      item.id, item.date, item.month, item.issueDetails, item.reportedByEmpId,
+      item.employeeName, item.floorNo, item.flatCode, item.roomNo,
+      item.areaFacility || 'Bedroom AC', item.inspectedBy, item.actionTakenBy,
+      item.status, item.replacedMaterialCost || '0.000', item.chargeToEmpId || 'N/A', item.remarks
+    ];
+    vals.forEach((v, idx) => put(ws, `${colLetter(idx + 1)}${r}`, v));
   });
 
-  const todayStr = new Date().toISOString().split('T')[0];
+  const now = new Date();
+  const monthName = now.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
+  const hf = ws.headerFooter;
+  if (hf && hf.oddHeader) {
+    hf.oddHeader = hf.oddHeader
+      .replace(/Date:\s*\.+\s*/, `Date: ${todayIso()}   `)
+      .replace(/Month:\s*\.+/, `Month: ${monthName}`);
+  }
+  await saveFromTemplate(wb, buffer, `Accommodation Maintenance Log - ${todayIso()}.xlsx`);
+}
 
-  const headers = [
-    { text: 'Uni.ID', width: 10 },
-    { text: 'Date', width: 13 },
-    { text: 'Month', width: 12 },
-    { text: 'Maintenance Issue Details', width: 30 },
-    { text: 'Issue Reported by Emp. ID#', width: 16 },
-    { text: 'Employee Name', width: 22 },
-    { text: 'Floor', width: 8 },
-    { text: 'Flat', width: 14 },
-    { text: 'Room', width: 14 },
-    { text: 'Area / Facility', width: 18 },
-    { text: 'Inspected by', width: 18 },
-    { text: 'Action Taken by', width: 18 },
-    { text: 'Status (Pending/Completed)', width: 18 },
-    { text: 'Replaced Material Cost', width: 16 },
-    { text: 'Charge to Emp. ID#', width: 16 },
-    { text: 'Remarks', width: 22 }
-  ];
 
-  ws.columns = headers.map(h => ({ width: h.width }));
-
-  await addLogoToWorkbook(wb, ws, { col: 0.2, row: 0.1 }, { width: 90, height: 38 });
-
-  ws.mergeCells('C1:P1');
-  ws.getCell('C1').value = 'Accommodation Maintenance log';
-  ws.getCell('C1').font = { name: 'Calibri', size: 14, bold: true };
+// ============================================================================
+// CAMP ACTIVITY (day / week / month): its own sheet, added to the Daily, Weekly and Monthly reports
+// and also downloadable on its own
+// ============================================================================
+async function addActivitySheet(wb, report) {
+  const ws = wb.addWorksheet('Camp Activity', {
+    pageSetup: { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 }
+  });
+  ws.columns = [10, 13, 13, 26, 22, 18, 16, 16, 28, 16].map(width => ({ width }));
+  const font = (bold = false, size = 10) => ({ name: 'Calibri', size, bold });
+  await addLogoToWorkbook(wb, ws, { col: 0.1, row: 0.1 }, { width: 90, height: 38 });
+  ws.mergeCells('C1:I1');
+  ws.getCell('C1').value = 'CAMP ACTIVITY REPORT';
+  ws.getCell('C1').font = font(true, 14);
   ws.getCell('C1').alignment = { horizontal: 'center', vertical: 'middle' };
   ws.getRow(1).height = 34;
+  ws.mergeCells('C2:I2');
+  ws.getCell('C2').value = `${report.label}  |  ${report.campLabel}`;
+  ws.getCell('C2').font = font(true, 11);
+  ws.getCell('C2').alignment = { horizontal: 'center' };
 
-  ws.getRow(3).height = 26;
-  headers.forEach((h, i) => {
-    const col = String.fromCharCode(65 + i);
-    const cell = ws.getCell(`${col}3`);
-    cell.value = h.text;
-    cell.font = { name: 'Calibri', size: 9, bold: true };
-    cell.fill = headerFill;
-    cell.border = thinBorder;
-    cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+  let r = 4;
+  const headRow = (labels, startCol = 1) => labels.forEach((h, i) => {
+    const c = ws.getCell(r, startCol + i);
+    c.value = h; c.font = font(true); c.fill = headerFill; c.border = thinBorder;
+    c.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+  });
+  const valueRow = (vals, startCol = 1, center = false) => vals.forEach((v, i) => {
+    const c = ws.getCell(r, startCol + i);
+    c.value = v === undefined || v === null ? '' : v; c.font = font(); c.border = thinBorder;
+    c.alignment = { vertical: 'middle', wrapText: true, horizontal: center ? 'center' : undefined };
   });
 
-  const totalRows = Math.max(20, maintenanceRecords.length);
-  for (let i = 0; i < totalRows; i++) {
-    const r = 4 + i;
-    ws.getRow(r).height = 18;
-    const item = maintenanceRecords[i];
-    if (item) {
-      const vals = [
-        item.id, item.date, item.month, item.issueDetails, item.reportedByEmpId,
-        item.employeeName, item.floorNo, item.flatCode, item.roomNo,
-        item.areaFacility || 'Bedroom AC', item.inspectedBy, item.actionTakenBy,
-        item.status, item.replacedMaterialCost || '0.000', item.chargeToEmpId || 'N/A', item.remarks
-      ];
-      vals.forEach((v, idx) => {
-        const col = String.fromCharCode(65 + idx);
-        ws.getCell(`${col}${r}`).value = v;
-      });
-    }
-    for (let idx = 0; idx < 16; idx++) {
-      const col = String.fromCharCode(65 + idx);
-      const cell = ws.getCell(`${col}${r}`);
-      cell.border = thinBorder;
-      cell.font = { name: 'Calibri', size: 9 };
-    }
-  }
+  headRow(['', 'Start', 'End', 'Total beds', 'Vacant at end'], 1); ws.getCell(r, 1).value = 'Beds';
+  r += 1;
+  valueRow(['Occupied', report.occupancy.opening, report.occupancy.closing, report.occupancy.capacity, report.occupancy.vacant], 1, true);
+  r += 2;
+  headRow(SUMMARY_LINES.map(([, l]) => l), 1);
+  ws.getRow(r).height = 30;
+  r += 1;
+  valueRow(SUMMARY_LINES.map(([k]) => report.counts[k]), 1, true);
+  r += 2;
 
-  await downloadWorkbook(wb, `Accommodation Maintenance Log - ${todayStr}.xlsx`);
+  const total = Object.values(report.counts).reduce((a, b) => a + b, 0);
+  if (total === 0) { ws.getCell(r, 1).value = 'No camp activity was recorded in this period.'; ws.getCell(r, 1).font = font(false, 10); }
+
+  ACTIVITY_SECTIONS.filter(s => report.sections[s.key].length > 0).forEach(s => {
+    ws.getCell(r, 1).value = `${s.title} - ${report.sections[s.key].length}`;
+    ws.getCell(r, 1).font = font(true, 11);
+    r += 1;
+    headRow(['Sl', ...s.cols.map(([h]) => h)], 1);
+    r += 1;
+    report.sections[s.key].forEach((row, i) => {
+      valueRow([i + 1, ...s.cols.map(([, get]) => get(row))], 1);
+      ws.getCell(r, 1).alignment = { horizontal: 'center', vertical: 'middle' };
+      r += 1;
+    });
+    r += 1;
+  });
+  return ws;
 }
+
+export async function exportCampActivityReport(report) {
+  const wb = new ExcelJS.Workbook();
+  await addActivitySheet(wb, report);
+  await downloadWorkbook(wb, `Camp Activity Report - ${report.label.replace(/[\/:*?"<>|]/g, '-')} - ${report.campLabel}.xlsx`);
+}
+
 // ============================================================================
 // 8. OCCUPANTS IMPORT TEMPLATE (Downloadable Sample Spreadsheet)
 // ============================================================================
