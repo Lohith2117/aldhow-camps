@@ -47,6 +47,7 @@ function OtherCostCells({ amount, description, canEdit, onSave }) {
 }
 
 export default function InvoicingTab({
+  masterCostCenter = '1ACD000',
   billingPeriod,
   setBillingPeriod,
   rates,
@@ -74,7 +75,7 @@ export default function InvoicingTab({
               Inter-Department Camp Recharge & Project Billing (With "Others" Misc. Costs)
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Monthly recharge debited to project cost centers (Non-Manual, Manual & Others/Misc. Camp Costs) and credited to Master <strong>1ACD000</strong>.
+              Monthly recharge debited to project cost centers (Non-Manual, Manual & Others/Misc. Camp Costs) and credited to Master <strong>{masterCostCenter}</strong>.
             </p>
           </div>
 

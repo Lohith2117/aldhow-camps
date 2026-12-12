@@ -14,6 +14,7 @@ import {
 } from '../utils/reportGenerators';
 import ActivityReportBlock from './ActivityReportBlock';
 import { buildActivityReport, todayIsoLocal } from '../utils/activityReport';
+import { getFormFooter } from '../utils/formTemplates';
 import { toDay } from '../utils/billing';
 
 export default function ReportsTab({
@@ -56,8 +57,9 @@ export default function ReportsTab({
   const [activityMode, setActivityMode] = useState('day');
   const [activityCamp, setActivityCamp] = useState('ALL');
   const makeActivity = (mode, campNo) => buildActivityReport({ mode, date: activityDate, campNo, camps, occupants, leaveLogs, rtdLogs, maintenanceLogs, misconductLogs });
-  const periodTab = { daily: 'day', weekly: 'week', monthly: 'month' }[selectedTemplateTab];
-  const attachedActivity = periodTab ? makeActivity(periodTab, periodTab === 'month' ? 'ALL' : (targetReportCamp?.campNo || 'ALL')) : null;
+  const logTab = ['t6', 't7', 't8'].includes(selectedTemplateTab);
+  const periodTab = { daily: 'day', weekly: 'week', monthly: 'month' }[selectedTemplateTab] || (logTab ? activityMode : null);
+  const attachedActivity = periodTab ? makeActivity(periodTab, (periodTab === 'month' && !logTab) || logTab ? 'ALL' : (targetReportCamp?.campNo || 'ALL')) : null;
   const standaloneActivity = selectedTemplateTab === 't9' ? makeActivity(activityMode, activityCamp) : null;
 
   const today = new Date();
@@ -154,17 +156,17 @@ export default function ReportsTab({
               className="bg-slate-50 border border-slate-300 text-slate-900 font-bold text-xs rounded-xl px-3 py-2"
             />
           )}
-          {selectedTemplateTab === 't9' && (
+          {(selectedTemplateTab === 't9' || logTab) && (
             <>
               <select value={activityMode} onChange={e => setActivityMode(e.target.value)} className="bg-slate-50 border border-slate-300 text-slate-900 font-bold text-xs rounded-xl px-3 py-2">
                 <option value="day">Day</option>
                 <option value="week">Week (Mon-Sun)</option>
                 <option value="month">Month</option>
               </select>
-              <select value={activityCamp} onChange={e => setActivityCamp(e.target.value)} className="bg-slate-50 border border-slate-300 text-slate-900 font-bold text-xs rounded-xl px-3 py-2">
+              {selectedTemplateTab === 't9' && <select value={activityCamp} onChange={e => setActivityCamp(e.target.value)} className="bg-slate-50 border border-slate-300 text-slate-900 font-bold text-xs rounded-xl px-3 py-2">
                 <option value="ALL">All camps</option>
                 {camps.map(c => <option key={c.id} value={c.campNo}>{c.campNo}</option>)}
-              </select>
+              </select>}
             </>
           )}
           {selectedTemplateTab === 't8' && (
@@ -669,6 +671,19 @@ export default function ReportsTab({
                   })}
                 </tbody>
               </table>
+              <div className="pt-4" style={{ breakInside: 'avoid' }}>
+                <table className="w-full border-collapse text-[10px]">
+                  <tbody>
+                    <tr className="text-center">{['Prepared by', 'Checked by', 'Approved by'].map(t => <td key={t} className="border border-black px-1 py-0.5 bg-slate-100 font-bold">{t}</td>)}</tr>
+                    <tr>{['Prepared by', 'Checked by', 'Approved by'].map(t => (
+                      <td key={t} className="border border-black px-1 py-0.5" style={{ height: 56, verticalAlign: 'top' }}>
+                        <div>Name:</div><div style={{ marginTop: 14 }}>Signature:</div><div style={{ marginTop: 4 }}>Date:</div>
+                      </td>
+                    ))}</tr>
+                  </tbody>
+                </table>
+                <div className="flex justify-between pt-2 text-[10px]"><span>{getFormFooter().issueNo}/ {getFormFooter().issueDate}</span><span>Page 1 of 1</span><span></span></div>
+              </div>
             </div>
           </div>
         )}
