@@ -280,6 +280,12 @@ export default function ReportsTab({
         </div>
       </div>
 
+      {periodTab && attachedActivity && (
+        <div className="mb-4">
+          <ActivityReportBlock id="activity-print-area" report={attachedActivity} title="CAMP ACTIVITY - SAME PERIOD" />
+        </div>
+      )}
+
       {/* COMPACT A4 PREVIEW CONTAINER */}
       {selectedTemplateTab !== 't9' && (
       <div id="excel-print-area" className="bg-white border border-slate-300 shadow-lg mx-auto max-w-[950px] p-5 text-black font-sans text-xs">
@@ -690,11 +696,6 @@ export default function ReportsTab({
       </div>
       )}
 
-      {periodTab && attachedActivity && (
-        <div className="mt-4">
-          <ActivityReportBlock id="activity-print-area" report={attachedActivity} title="CAMP ACTIVITY - SAME PERIOD" />
-        </div>
-      )}
       {selectedTemplateTab === 't9' && standaloneActivity && (
         <ActivityReportBlock id="activity-print-area" report={standaloneActivity} />
       )}

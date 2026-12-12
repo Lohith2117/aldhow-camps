@@ -7,6 +7,7 @@ const rateLimit = require('express-rate-limit');
 const { Pool } = require('pg');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
+const crypto = require('crypto');
 
 const app = express();
 app.set('trust proxy', 1);
@@ -52,9 +53,46 @@ const logActivity = async (client, req, category, actionTitle, details = '', cam
   );
 };
 
+// ---- Login captcha: a distorted 5-character image. Stateless: the token carries an HMAC of the answer, valid for 5 minutes, one use.
+const CAPTCHA_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const captchaHmac = (nonce, answer) => crypto.createHmac('sha256', process.env.JWT_SECRET || 'dev').update(nonce + ':' + String(answer).toUpperCase()).digest('hex');
+const usedCaptchas = new Map();
+const rnd = (n) => crypto.randomInt(n);
+app.get('/api/auth/captcha', (req, res) => {
+  let answer = '';
+  for (let i = 0; i < 5; i++) answer += CAPTCHA_CHARS[rnd(CAPTCHA_CHARS.length)];
+  const nonce = crypto.randomBytes(12).toString('hex');
+  const exp = Date.now() + 5 * 60 * 1000;
+  const sig = captchaHmac(nonce + ':' + exp, answer);
+  const token = Buffer.from(JSON.stringify({ n: nonce, e: exp, s: sig })).toString('base64url');
+  let body = '';
+  for (let i = 0; i < 6; i++) body += `<line x1="${rnd(170)}" y1="${rnd(56)}" x2="${rnd(170)}" y2="${rnd(56)}" stroke="#${['94a3b8', '64748b', '0e7490', 'a16207'][rnd(4)]}" stroke-width="${1 + rnd(2)}" opacity="0.7"/>`;
+  [...answer].forEach((ch, i) => {
+    const x = 18 + i * 29 + rnd(6), y = 36 + rnd(10) - 4, rot = rnd(41) - 20, size = 28 + rnd(8);
+    body += `<text x="${x}" y="${y}" font-family="Verdana, Arial, sans-serif" font-weight="700" font-size="${size}" fill="#${['0f172a', '155e75', '7c2d12', '14532d'][rnd(4)]}" transform="rotate(${rot} ${x} ${y})">${ch}</text>`;
+  });
+  for (let i = 0; i < 40; i++) body += `<circle cx="${rnd(170)}" cy="${rnd(56)}" r="1" fill="#64748b" opacity="0.6"/>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="170" height="56" viewBox="0 0 170 56"><rect width="170" height="56" fill="#f1f5f9"/>${body}</svg>`;
+  res.json({ token, image: 'data:image/svg+xml;base64,' + Buffer.from(svg).toString('base64') });
+});
+const verifyCaptcha = (token, answer) => {
+  try {
+    const { n, e, s } = JSON.parse(Buffer.from(String(token || ''), 'base64url').toString());
+    if (!n || !e || !s || Date.now() > e || usedCaptchas.has(n)) return false;
+    const expected = captchaHmac(n + ':' + e, String(answer || '').trim());
+    const ok = expected.length === s.length && crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(s));
+    if (ok) {
+      usedCaptchas.set(n, e);
+      for (const [k, v] of usedCaptchas) if (v < Date.now()) usedCaptchas.delete(k);
+    }
+    return ok;
+  } catch (err) { return false; }
+};
+
 app.post('/api/auth/login', loginLimiter, async (req, res) => {
   try {
     const { login, password } = req.body;
+    if (!verifyCaptcha(req.body.captchaToken, req.body.captchaAnswer)) return res.status(400).json({ error: 'The characters you typed do not match the picture. Please try the new one.', captchaFailed: true });
     const result = await pool.query('SELECT * FROM users WHERE email = $1 OR staff_id = $2', [login, login]);
     if (result.rowCount === 0) return res.status(401).json({ error: 'Invalid credentials' });
     
